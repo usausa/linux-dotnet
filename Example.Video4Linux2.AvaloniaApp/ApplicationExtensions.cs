@@ -1,12 +1,14 @@
 namespace Example.Video4Linux2.AvaloniaApp;
 
+using BunnyTail.DependencyInjection;
+
 using Example.Video4Linux2.AvaloniaApp.Settings;
 
-using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 using Smart.Avalonia;
-using Smart.Resolver;
 
 public static class ApplicationExtensions
 {
@@ -14,31 +16,25 @@ public static class ApplicationExtensions
     // Components
     //--------------------------------------------------------------------------------
 
-    public static HostApplicationBuilder ConfigureComponents(this HostApplicationBuilder builder)
+    public static HostApplicationBuilder ConfigureContainer(this HostApplicationBuilder builder)
     {
-        builder.Services.AddAvaloniaServices();
-
-        builder.ConfigureContainer(new SmartServiceProviderFactory(), x => ConfigureContainer(builder.Configuration, x));
+        builder.ConfigureContainer(new GeneratedServiceProviderFactory(static options => options.TrackTransientDisposables = false));
 
         return builder;
     }
 
-    private static void ConfigureContainer(ConfigurationManager configuration, ResolverConfig config)
+    public static HostApplicationBuilder ConfigureComponents(this HostApplicationBuilder builder)
     {
-        config
-            .UseAutoBinding()
-            .UseArrayBinding()
-            .UseAssignableBinding();
+        builder.Services.AddAvaloniaServices();
+        builder.Services.AddSingleton<IReactiveMessenger>(ReactiveMessenger.Default);
+        builder.Services.AddOptions<CameraSetting>().BindConfiguration("Camera");
+        builder.Services.AddSingleton(static p => p.GetRequiredService<IOptions<CameraSetting>>().Value);
+        builder.Services.AddOptions<DetectSetting>().BindConfiguration("Detect");
+        builder.Services.AddSingleton(static p => p.GetRequiredService<IOptions<DetectSetting>>().Value);
+        builder.Services.AddSingleton<MainWindow>();
+        builder.Services.AddTransient<MainWindowViewModel>();
 
-        // Messenger
-        config.BindSingleton<IReactiveMessenger>(ReactiveMessenger.Default);
-
-        // Setting
-        config.BindConfig<CameraSetting>(configuration.GetSection("Camera"));
-        config.BindConfig<DetectSetting>(configuration.GetSection("Detect"));
-
-        // Window
-        config.BindSingleton<MainWindow>();
+        return builder;
     }
 
     //--------------------------------------------------------------------------------

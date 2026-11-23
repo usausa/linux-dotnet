@@ -1,10 +1,11 @@
 namespace Example.GameInput.AvaloniaApp;
 
+using BunnyTail.DependencyInjection;
+
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 using Smart.Avalonia;
-using Smart.Resolver;
 
 public static class ApplicationExtensions
 {
@@ -19,40 +20,32 @@ public static class ApplicationExtensions
         return builder;
     }
 
-#pragma warning disable CA1812
-    private sealed class NopLifetime : IHostLifetime
+    internal sealed class NopLifetime : IHostLifetime
     {
         public Task WaitForStartAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
     }
-#pragma warning restore CA1812
 
     //--------------------------------------------------------------------------------
     // Components
     //--------------------------------------------------------------------------------
 
-    public static HostApplicationBuilder ConfigureComponents(this HostApplicationBuilder builder)
+    public static HostApplicationBuilder ConfigureContainer(this HostApplicationBuilder builder)
     {
-        builder.Services.AddAvaloniaServices();
-
-        builder.ConfigureContainer(new SmartServiceProviderFactory(), ConfigureContainer);
+        builder.ConfigureContainer(new GeneratedServiceProviderFactory(static options => options.TrackTransientDisposables = false));
 
         return builder;
     }
 
-    private static void ConfigureContainer(ResolverConfig config)
+    public static HostApplicationBuilder ConfigureComponents(this HostApplicationBuilder builder)
     {
-        config
-            .UseAutoBinding()
-            .UseArrayBinding()
-            .UseAssignableBinding();
+        builder.Services.AddAvaloniaServices();
+        builder.Services.AddSingleton<IReactiveMessenger>(ReactiveMessenger.Default);
+        builder.Services.AddSingleton<MainView>();
+        builder.Services.AddTransient<MainViewModel>();
 
-        // Messenger
-        config.BindSingleton<IReactiveMessenger>(ReactiveMessenger.Default);
-
-        // Window
-        config.BindSingleton<MainView>();
+        return builder;
     }
 
     //--------------------------------------------------------------------------------

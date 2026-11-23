@@ -18,10 +18,26 @@ public partial class App : Application
     {
         AvaloniaXamlLoader.Load(this);
 
-        host = Host.CreateApplicationBuilder()
+        host = CreateHost();
+        ResolveProvider.Default.Provider = host.Services;
+    }
+
+    private static IHost CreateHost()
+    {
+        var host = Host.CreateApplicationBuilder()
+            .ConfigureContainer()
             .ConfigureComponents()
             .Build();
-        ResolveProvider.Default.Provider = host.Services;
+#if DEBUG
+        if (host.Services is BunnyTail.DependencyInjection.GeneratedServiceProvider generatedProvider)
+        {
+            foreach (var line in BunnyTail.DependencyInjection.Diagnostics.ServiceFactoryReportExtensions.DescribeRuntimeFallbacks(generatedProvider).Split(Environment.NewLine, StringSplitOptions.RemoveEmptyEntries))
+            {
+                System.Diagnostics.Debug.WriteLine(line);
+            }
+        }
+#endif
+        return host;
     }
 
     // ReSharper disable once AsyncVoidMethod
