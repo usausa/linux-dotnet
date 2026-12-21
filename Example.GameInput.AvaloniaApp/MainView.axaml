@@ -9,30 +9,29 @@
              x:Class="Example.GameInput.AvaloniaApp.MainView"
              x:DataType="app:MainViewModel"
              s:DataContextResolver.Type="app:MainViewModel"
-             Background="#2E2F45"
-             d:DesignWidth="800" d:DesignHeight="480">
+             d:DesignWidth="800" d:DesignHeight="480"
+             Background="#2E2F45">
 
     <Grid>
         <controls:SpeedGauge Margin="0,40,0,-40"
-                             Color="Turquoise"
-                             BackgroundColor="#484D5F"
+                             Color="Turquoise" BackgroundColor="#484D5F"
                              Speed="{Binding Speed}" />
 
         <TextBlock HorizontalAlignment="Right"
-                   Foreground="White"
+                   Text="{Binding Fps, StringFormat={}{0} fps}"
                    FontSize="12"
-                   Text="{Binding Fps, StringFormat={}{0} fps}" />
+                   Foreground="White" />
 
         <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="#878A9F"
+                       Text="km/h"
                        FontSize="18"
-                       Text="km/h" />
+                       Foreground="#878A9F" />
             <TextBlock HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Foreground="White"
-                       FontSize="96"
                        Text="{Binding Speed}"
-                       FontFamily="{StaticResource Gkktt}" />
+                       FontFamily="{StaticResource Gkktt}"
+                       FontSize="96"
+                       Foreground="White" />
         </StackPanel>
     </Grid>
 

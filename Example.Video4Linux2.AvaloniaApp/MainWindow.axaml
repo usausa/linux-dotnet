@@ -18,75 +18,67 @@
     <Grid RowDefinitions="*,Auto">
 
         <Image Grid.Row="0"
-               Width="640"
-               Height="480"
-               Stretch="Uniform"
+               Width="640" Height="480"
+               HorizontalAlignment="Center" VerticalAlignment="Center"
                Source="{Binding Bitmap}"
-               HorizontalAlignment="Center"
-               VerticalAlignment="Center" />
+               Stretch="Uniform" />
 
         <controls:FaceBoxOverlay Grid.Row="0"
-                                 Width="640"
-                                 Height="480"
-                                 HorizontalAlignment="Center"
-                                 VerticalAlignment="Center"
+                                 Width="640" Height="480"
+                                 HorizontalAlignment="Center" VerticalAlignment="Center"
                                  FaceBoxes="{Binding FaceBoxes}" />
 
         <Border Grid.Row="0"
-                VerticalAlignment="Top"
-                HorizontalAlignment="Right"
-                Margin="3"
+                Margin="3" Padding="3"
+                HorizontalAlignment="Right" VerticalAlignment="Top"
                 Background="#40000000"
-                BorderBrush="#C0FFFFFF"
-                BorderThickness="1"
-                CornerRadius="3"
-                Padding="3">
+                BorderBrush="#C0FFFFFF" BorderThickness="1" CornerRadius="3">
             <Grid RowDefinitions="Auto,Auto,Auto,Auto"
                   ColumnDefinitions="Auto,Auto">
                 <TextBlock Grid.Row="0" Grid.Column="0"
-                           Text="FPS:"
                            VerticalAlignment="Center"
-                           Foreground="White"
-                           FontSize="12"/>
-                <TextBlock Grid.Row="0" Grid.Column="1"
-                           Text="{Binding Fps, StringFormat={}{0:F1}}"
-                           Foreground="White"
+                           Text="FPS:"
                            FontSize="12"
+                           Foreground="White" />
+                <TextBlock Grid.Row="0" Grid.Column="1"
                            Width="36"
-                           TextAlignment="Right"/>
+                           TextAlignment="Right"
+                           Text="{Binding Fps, StringFormat={}{0:F1}}"
+                           FontSize="12"
+                           Foreground="White" />
 
                 <TextBlock Grid.Row="1" Grid.Column="0"
                            Text="GC0/s:"
-                           Foreground="White"
-                           FontSize="12"/>
-                <TextBlock Grid.Row="1" Grid.Column="1"
-                           Text="{Binding Gc0PerSec, StringFormat={}{0:F1}}"
-                           Foreground="White"
                            FontSize="12"
+                           Foreground="White" />
+                <TextBlock Grid.Row="1" Grid.Column="1"
                            Width="36"
-                           TextAlignment="Right"/>
+                           TextAlignment="Right"
+                           Text="{Binding Gc0PerSec, StringFormat={}{0:F1}}"
+                           FontSize="12"
+                           Foreground="White" />
 
                 <TextBlock Grid.Row="2" Grid.Column="0"
                            Text="GC1/s:"
-                           Foreground="White"
-                           FontSize="12"/>
-                <TextBlock Grid.Row="2" Grid.Column="1"
-                           Text="{Binding Gc1PerSec, StringFormat={}{0:F1}}"
-                           Foreground="White"
                            FontSize="12"
+                           Foreground="White" />
+                <TextBlock Grid.Row="2" Grid.Column="1"
                            Width="36"
-                           TextAlignment="Right"/>
+                           TextAlignment="Right"
+                           Text="{Binding Gc1PerSec, StringFormat={}{0:F1}}"
+                           FontSize="12"
+                           Foreground="White" />
 
                 <TextBlock Grid.Row="3" Grid.Column="0"
                            Text="GC2/s:"
-                           Foreground="White"
-                           FontSize="12"/>
-                <TextBlock Grid.Row="3" Grid.Column="1"
-                           Text="{Binding Gc2PerSec, StringFormat={}{0:F1}}"
-                           Foreground="White"
                            FontSize="12"
+                           Foreground="White" />
+                <TextBlock Grid.Row="3" Grid.Column="1"
                            Width="36"
-                           TextAlignment="Right"/>
+                           TextAlignment="Right"
+                           Text="{Binding Gc2PerSec, StringFormat={}{0:F1}}"
+                           FontSize="12"
+                           Foreground="White" />
             </Grid>
         </Border>
 
@@ -94,15 +86,15 @@
               ColumnDefinitions="*,*"
               Height="32">
             <Button Grid.Column="0"
-                    Content="Start"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
-                    Command="{Binding StartCommand}"/>
+                    Command="{Binding StartCommand}"
+                    Content="Start" />
             <Button Grid.Column="1"
-                    Content="Stop"
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Center"
-                    Command="{Binding StopCommand}"/>
+                    Command="{Binding StopCommand}"
+                    Content="Stop" />
         </Grid>
 
     </Grid>
