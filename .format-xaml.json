@@ -34,12 +34,8 @@
     "xmlns:d",
     "xmlns:mc",
 
-    // Behaviors
-    "xmlns:i",
-
     // Smart
     "xmlns:s",
-    "xmlns:navigation",
 
     // Resources
     "xmlns:fonts",
@@ -140,7 +136,6 @@
     "controls:*",
     "behaviors:*",
     "s:*",
-    "navigation:*",
     "effects:*",
 
     // Layout
@@ -221,7 +216,7 @@
     // Toggle switch
     "OnContent, OffContent",
 
-    // Control-specific
+    // Drop shadow
     "OffsetX, OffsetY",
 
     // Slider
@@ -249,8 +244,7 @@
     "HandleEmptyString",
     "NullValue",
     "NonNullValue",
-    "DefaultValue",
-    "Plural, Singular"
+    "DefaultValue"
   ],
   "separateAttributeGroups": true,
   "separateCatchAllAttributes": true,
