@@ -148,7 +148,9 @@
 
     // Items and sources
     "ItemsSource",
+    "ItemContainerTheme",
     "ItemTemplate",
+    "ItemsPanel",
     "SelectedItem",
     "SelectionMode",
     "HorizontalScrollBarVisibility, VerticalScrollBarVisibility",
@@ -174,8 +176,8 @@
     "Binding",
     "Path, Converter, StringFormat, TargetNullValue",
     "ResourceKey",
-    "Value",
     "Minimum, Maximum",
+    "Value",
     "StartPoint, EndPoint",
 
     // Content
@@ -187,6 +189,7 @@
 
     // Appearance
     "FontFamily, FontSize, FontWeight, FontStyle",
+    "LineHeight, LetterSpacing",
     "Color, Background, BackgroundColor, Foreground",
     "Brush",
     "Data, Points",
