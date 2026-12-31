@@ -313,7 +313,7 @@ public sealed class GameController : IDisposable
         {
             return stream.Read(message) == message.Length;
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             return false;
         }

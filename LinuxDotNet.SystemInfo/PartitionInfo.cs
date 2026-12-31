@@ -20,13 +20,11 @@ public sealed class PartitionInfo
     // Factory
     //--------------------------------------------------------------------------------
 
-    internal static IReadOnlyList<PartitionInfo> GetPartitions(bool includeAll = false) =>
-        Parse(File.ReadAllBytes("/proc/partitions"), includeAll);
-
-    internal static IReadOnlyList<PartitionInfo> Parse(ReadOnlySpan<byte> content, bool includeAll)
+    internal static IReadOnlyList<PartitionInfo> GetPartitions(bool includeAll = false)
     {
         var partitions = new List<PartitionInfo>();
 
+        ReadOnlySpan<byte> content = File.ReadAllBytes("/proc/partitions");
         _ = TryReadLine(ref content, out _);
         while (TryReadLine(ref content, out var line))
         {

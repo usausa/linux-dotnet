@@ -48,8 +48,6 @@ public sealed class DiskStat : IDisposable
 
     private readonly KernelFile file;
 
-    private readonly bool includePartition;
-
     private readonly List<DiskStatEntry> devices = [];
 
     private bool disposed;
@@ -62,15 +60,14 @@ public sealed class DiskStat : IDisposable
     // Constructor
     //--------------------------------------------------------------------------------
 
-    private DiskStat(KernelFile file, bool includePartition)
+    private DiskStat(KernelFile file)
     {
         this.file = file;
-        this.includePartition = includePartition;
     }
 
-    internal static DiskStat Create(bool includePartition)
+    internal static DiskStat Create()
     {
-        var instance = new DiskStat(new KernelFile("/proc/diskstats"), includePartition);
+        var instance = new DiskStat(new KernelFile("/proc/diskstats"));
         instance.Update();
         return instance;
     }
@@ -106,7 +103,6 @@ public sealed class DiskStat : IDisposable
 
         var values = (Span<ulong>)stackalloc ulong[ValueCount];
         var added = false;
-        var disk = default(DiskStatEntry);
         var remaining = file.Content;
         while (TryReadLine(ref remaining, out var line))
         {
@@ -115,11 +111,6 @@ public sealed class DiskStat : IDisposable
             _ = NextToken(ref line);
             var name = NextToken(ref line);
             if (!DeviceClassExtensions.Parse(name).IsPhysicalStorage())
-            {
-                continue;
-            }
-
-            if (!includePartition && (disk is not null) && IsPartition(disk.RawName, name))
             {
                 continue;
             }
@@ -147,7 +138,6 @@ public sealed class DiskStat : IDisposable
             }
 
             device.Live = true;
-            disk = device;
 
             device.ReadCompleted = values[0];
             device.ReadMerged = values[1];
@@ -183,27 +173,6 @@ public sealed class DiskStat : IDisposable
     //--------------------------------------------------------------------------------
     // Helper
     //--------------------------------------------------------------------------------
-
-    private static bool IsPartition(ReadOnlySpan<byte> disk, ReadOnlySpan<byte> name)
-    {
-        if (!name.StartsWith(disk))
-        {
-            return false;
-        }
-
-        var suffix = name[disk.Length..];
-        if (disk[^1] is >= (byte)'0' and <= (byte)'9')
-        {
-            if (suffix.IsEmpty || (suffix[0] != (byte)'p'))
-            {
-                return false;
-            }
-
-            suffix = suffix[1..];
-        }
-
-        return !suffix.IsEmpty && !suffix.ContainsAnyExceptInRange((byte)'0', (byte)'9');
-    }
 
     private static bool TryParseValues(ref ReadOnlySpan<byte> line, scoped Span<ulong> values)
     {

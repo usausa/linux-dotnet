@@ -34,7 +34,6 @@ public sealed class InformationCommand : ICommandHandler
         {
             Console.WriteLine($"Device: {device.Device}");
             Console.WriteLine($"Available: {device.IsAvailable}");
-            Console.WriteLine($"LastError: {device.LastError}");
             Console.WriteLine($"Name: {device.Name}");
             Console.WriteLine($"Driver: {device.Driver}");
             Console.WriteLine($"Bus: {device.BusInfo}");

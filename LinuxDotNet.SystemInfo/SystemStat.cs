@@ -114,7 +114,6 @@ public sealed class SystemStat : IDisposable
             return false;
         }
 
-        var count = 0;
         var remaining = file.Content;
         while (TryReadLine(ref remaining, out var line))
         {
@@ -125,8 +124,7 @@ public sealed class SystemStat : IDisposable
             }
             else if (key.StartsWith("cpu"u8))
             {
-                UpdateCpuValue(FindCpu(count, key), line);
-                count++;
+                UpdateCpuValue(FindCpu(key), line);
             }
             else if (key.SequenceEqual("intr"u8))
             {
@@ -154,8 +152,6 @@ public sealed class SystemStat : IDisposable
             }
         }
 
-        cpuCores.RemoveRange(count, cpuCores.Count - count);
-
         UpdateAt = DateTime.Now;
 
         return true;
@@ -176,20 +172,18 @@ public sealed class SystemStat : IDisposable
         stat.GuestNice = ParseUInt64(NextToken(ref values));
     }
 
-    private CpuStat FindCpu(int index, ReadOnlySpan<byte> name)
+    private CpuStat FindCpu(ReadOnlySpan<byte> name)
     {
-        for (var i = index; i < cpuCores.Count; i++)
+        foreach (var core in cpuCores)
         {
-            var core = cpuCores[i];
             if (name.SequenceEqual(core.RawName))
             {
-                cpuCores.RemoveRange(index, i - index);
                 return core;
             }
         }
 
         var cpu = new CpuStat(name);
-        cpuCores.Insert(index, cpu);
+        cpuCores.Add(cpu);
         return cpu;
     }
 }

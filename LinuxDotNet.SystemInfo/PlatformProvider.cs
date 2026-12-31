@@ -33,7 +33,7 @@ public static class PlatformProvider
     // Storage
     //--------------------------------------------------------------------------------
 
-    public static DiskStat GetDiskStat(bool includePartition = true) => DiskStat.Create(includePartition);
+    public static DiskStat GetDiskStat() => DiskStat.Create();
 
     public static IReadOnlyList<PartitionInfo> GetPartitions(bool includeAll = false) => PartitionInfo.GetPartitions(includeAll);
 

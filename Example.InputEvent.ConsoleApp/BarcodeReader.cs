@@ -116,53 +116,50 @@ internal sealed class BarcodeReader : IDisposable
 
     private async Task ProcessAsync(CancellationToken token)
     {
-        try
+        while (!token.IsCancellationRequested)
         {
-            while (!token.IsCancellationRequested)
+#pragma warning disable CA1031
+            try
             {
+                var result = await WaitForDeviceAsync(token).ConfigureAwait(false);
+                if (token.IsCancellationRequested || !result)
+                {
+                    break;
+                }
+
+                // Connected
+                UpdateConnectionState(true);
+
+                ProcessMessages(token);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch
+            {
+                device.Close();
+
+                // Disconnected
+                UpdateConnectionState(false);
+
+                // Retry wait
                 try
                 {
-                    var result = await WaitForDeviceAsync(token).ConfigureAwait(false);
-                    if (token.IsCancellationRequested || !result)
-                    {
-                        break;
-                    }
-
-                    // Connected
-                    UpdateConnectionState(true);
-
-                    ProcessMessages(token);
+                    await Task.Delay(ReconnectInterval, token).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
                     break;
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    device.Close();
-
-                    // Disconnected
-                    UpdateConnectionState(false);
-
-                    // Retry wait
-                    try
-                    {
-                        await Task.Delay(ReconnectInterval, token).ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        break;
-                    }
-                }
             }
+#pragma warning restore CA1031
         }
-        finally
-        {
-            device.Close();
 
-            // Disconnected
-            UpdateConnectionState(false);
-        }
+        device.Close();
+
+        // Disconnected
+        UpdateConnectionState(false);
     }
 
     private void ProcessMessages(CancellationToken token)
