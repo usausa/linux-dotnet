@@ -34,8 +34,6 @@
     <PackageReference Include="AvaloniaUI.DiagnosticsSupport" Version="2.2.3">
       <IncludeAssets Condition="'$(Configuration)' != 'Debug'">None</IncludeAssets>
       <PrivateAssets Condition="'$(Configuration)' != 'Debug'">All</PrivateAssets>
-      <PrivateAssets>all</PrivateAssets>
-      <IncludeAssets>none</IncludeAssets>
     </PackageReference>
     <PackageReference Include="BunnyTail.DependencyInjection" Version="2.3.0" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="11.0.1" />

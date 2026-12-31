@@ -56,8 +56,10 @@ internal sealed class BarcodeReader : IDisposable
 
     public void Dispose()
     {
-        Stop();
-        device.Dispose();
+        if (Stop())
+        {
+            device.Dispose();
+        }
     }
 
     public void Start()
@@ -71,11 +73,11 @@ internal sealed class BarcodeReader : IDisposable
         processingTask = Task.Run(() => ProcessAsync(cts.Token), cts.Token);
     }
 
-    public void Stop()
+    public bool Stop()
     {
         if ((cts is null) || (processingTask is null))
         {
-            return;
+            return true;
         }
 
         if (!cts.IsCancellationRequested)
@@ -85,7 +87,10 @@ internal sealed class BarcodeReader : IDisposable
 
         try
         {
-            processingTask.Wait(StopWait);
+            if (!processingTask.Wait(StopWait))
+            {
+                return false;
+            }
         }
         catch (AggregateException)
         {
@@ -94,6 +99,7 @@ internal sealed class BarcodeReader : IDisposable
         cts.Dispose();
         cts = null;
         processingTask = null;
+        return true;
     }
 
     private void UpdateConnectionState(bool value)
@@ -110,50 +116,53 @@ internal sealed class BarcodeReader : IDisposable
 
     private async Task ProcessAsync(CancellationToken token)
     {
-        while (!token.IsCancellationRequested)
+        try
         {
-#pragma warning disable CA1031
-            try
+            while (!token.IsCancellationRequested)
             {
-                var result = await WaitForDeviceAsync(token).ConfigureAwait(false);
-                if (token.IsCancellationRequested || !result)
-                {
-                    break;
-                }
-
-                // Connected
-                UpdateConnectionState(true);
-
-                ProcessMessages(token);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch
-            {
-                device.Close();
-
-                // Disconnected
-                UpdateConnectionState(false);
-
-                // Retry wait
                 try
                 {
-                    await Task.Delay(ReconnectInterval, token).ConfigureAwait(false);
+                    var result = await WaitForDeviceAsync(token).ConfigureAwait(false);
+                    if (token.IsCancellationRequested || !result)
+                    {
+                        break;
+                    }
+
+                    // Connected
+                    UpdateConnectionState(true);
+
+                    ProcessMessages(token);
                 }
                 catch (OperationCanceledException)
                 {
                     break;
                 }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    device.Close();
+
+                    // Disconnected
+                    UpdateConnectionState(false);
+
+                    // Retry wait
+                    try
+                    {
+                        await Task.Delay(ReconnectInterval, token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        break;
+                    }
+                }
             }
-#pragma warning restore CA1031
         }
+        finally
+        {
+            device.Close();
 
-        device.Close();
-
-        // Disconnected
-        UpdateConnectionState(false);
+            // Disconnected
+            UpdateConnectionState(false);
+        }
     }
 
     private void ProcessMessages(CancellationToken token)

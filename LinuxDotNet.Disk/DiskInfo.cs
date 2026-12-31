@@ -1,6 +1,5 @@
 namespace LinuxDotNet.Disk;
 
-using System.Globalization;
 using System.Text.RegularExpressions;
 
 using static LinuxDotNet.Disk.Helper;
@@ -30,8 +29,7 @@ public static partial class DiskInfo
                     continue;
                 }
 
-                var major = GetDeviceMajorNumber(deviceName);
-                if (major == -1)
+                if (!File.Exists(Path.Combine(SysBlockPath, deviceName, "dev")))
                 {
                     continue;
                 }
@@ -42,7 +40,7 @@ public static partial class DiskInfo
                 {
                     Index = index++,
                     DeviceName = devicePath,
-                    DiskType = GetDiskTypeFromMajor(major),
+                    DiskType = GetDiskType(deviceName),
                     Removable = ReadFileAsBool(Path.Combine(SysBlockPath, deviceName, "removable")) ?? false
                 };
                 list.Add(info);
@@ -55,37 +53,24 @@ public static partial class DiskInfo
                 info.TotalSectors = sectors ?? 0;
                 info.LogicalBlockSize = logicalBlockSize;
                 info.PhysicalBlockSize = physicalBlockSize;
-                info.Size = (sectors ?? 0) * logicalBlockSize;
+                info.Size = (sectors ?? 0) * SectorSize;
 
                 // Get device-specific information
-                if (major == NVME_MAJOR)
+                if (info.DiskType == DiskType.Nvme)
                 {
                     ReadNvmeInfo(deviceName, info);
-                    info.Smart = new SmartNvme(devicePath);
-                    info.Smart.Update();
-                    info.SmartType = SmartType.Nvme;
+                    SetSmart(info, new SmartNvme(devicePath), SmartType.Nvme);
                 }
-                else if (major == MMC_BLOCK_MAJOR)
+                else if (info.DiskType == DiskType.Mmc)
                 {
                     ReadMmcInfo(deviceName, info);
                     info.Smart = SmartUnsupported.Default;
                     info.SmartType = SmartType.Unsupported;
                 }
-                else if (major is SCSI_DISK0_MAJOR or IDE0_MAJOR or IDE1_MAJOR)
+                else if (info.DiskType is DiskType.Scsi or DiskType.Ide)
                 {
                     ReadIdeInfo(deviceName, info);
-                    var smart = new SmartGeneric(devicePath);
-                    if (smart.Update() || (smart.LastError is EPERM or EACCES))
-                    {
-                        info.Smart = smart;
-                        info.SmartType = SmartType.Generic;
-                    }
-                    else
-                    {
-                        smart.Dispose();
-                        info.Smart = SmartUnsupported.Default;
-                        info.SmartType = SmartType.Unsupported;
-                    }
+                    SetSmart(info, new SmartGeneric(devicePath), SmartType.Generic);
                 }
                 else
                 {
@@ -120,7 +105,7 @@ public static partial class DiskInfo
     [GeneratedRegex(@"^mmcblk\d+p\d+$")]
     private static partial Regex MmcDeviceRegex();
 
-    private static bool IsPhysicalDisk(string deviceName)
+    internal static bool IsPhysicalDisk(string deviceName)
     {
         // Skip loop, ram and dm devices
         if (deviceName.StartsWith("loop", StringComparison.Ordinal) ||
@@ -149,6 +134,11 @@ public static partial class DiskInfo
             return !VirtualDeviceRegex().IsMatch(deviceName);
         }
 
+        if (deviceName.StartsWith("xvd", StringComparison.Ordinal))
+        {
+            return true;
+        }
+
         // MMC: mmcblk0 is disk, mmcblk0p1 is partition
         if (deviceName.StartsWith("mmcblk", StringComparison.Ordinal))
         {
@@ -158,36 +148,35 @@ public static partial class DiskInfo
         return false;
     }
 
-    private static int GetDeviceMajorNumber(string deviceName)
+    internal static DiskType GetDiskType(string deviceName)
     {
-        var devPath = Path.Combine(SysBlockPath, deviceName, "dev");
-        var str = ReadFile(devPath);
-        if (str is null)
+        if (deviceName.StartsWith("nvme", StringComparison.Ordinal))
         {
-            return -1;
+            return DiskType.Nvme;
         }
 
-        var span = str.AsSpan();
-        var index = span.IndexOf(':');
-        if (index < 0)
+        if (deviceName.StartsWith("sd", StringComparison.Ordinal))
         {
-            return -1;
+            return DiskType.Scsi;
         }
 
-        return Int32.TryParse(span[..index], CultureInfo.InvariantCulture, out var major) ? major : -1;
-    }
-
-    private static DiskType GetDiskTypeFromMajor(int major)
-    {
-        return major switch
+        if (deviceName.StartsWith("hd", StringComparison.Ordinal))
         {
-            NVME_MAJOR => DiskType.Nvme,
-            SCSI_DISK0_MAJOR => DiskType.Scsi,
-            IDE0_MAJOR or IDE1_MAJOR => DiskType.Ide,
-            MMC_BLOCK_MAJOR => DiskType.Mmc,
-            VIRTBLK_MAJOR => DiskType.Virtual,
-            _ => DiskType.Unknown
-        };
+            return DiskType.Ide;
+        }
+
+        if (deviceName.StartsWith("mmcblk", StringComparison.Ordinal))
+        {
+            return DiskType.Mmc;
+        }
+
+        if (deviceName.StartsWith("vd", StringComparison.Ordinal) ||
+            deviceName.StartsWith("xvd", StringComparison.Ordinal))
+        {
+            return DiskType.Virtual;
+        }
+
+        return DiskType.Unknown;
     }
 
     private static void ReadNvmeInfo(string deviceName, DiskInfoGeneric info)
@@ -247,5 +236,20 @@ public static partial class DiskInfo
 
         info.SerialNumber = ReadFile(Path.Combine(devicePath, "cid")) ?? string.Empty;
         info.FirmwareRevision = ReadFile(Path.Combine(devicePath, "fwrev")) ?? string.Empty;
+    }
+
+    private static void SetSmart(DiskInfoGeneric info, ISmart smart, SmartType smartType)
+    {
+        if (smart.Update() || (smart.LastError is EPERM or EACCES))
+        {
+            info.Smart = smart;
+            info.SmartType = smartType;
+        }
+        else
+        {
+            (smart as IDisposable)?.Dispose();
+            info.Smart = SmartUnsupported.Default;
+            info.SmartType = SmartType.Unsupported;
+        }
     }
 }

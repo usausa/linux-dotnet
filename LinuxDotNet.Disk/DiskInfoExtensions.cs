@@ -3,7 +3,7 @@ namespace LinuxDotNet.Disk;
 public static class DiskInfoExtensions
 {
     private const string SysBlockPath = "/sys/block";
-    private const string ProcMountsPath = "/proc/mounts";
+    private const string ProcMountInfoPath = "/proc/self/mountinfo";
 
     public static IEnumerable<PartitionInfo> GetPartitions(this IDiskInfo disk)
     {
@@ -21,14 +21,18 @@ public static class DiskInfoExtensions
         {
             var deviceName = $"/dev/{name}";
             var sectors = Helper.ReadFileAsUInt64(Path.Combine(blockPath, name!, "size")) ?? 0;
-            mountPoints.TryGetValue(deviceName, out var mountInfo);
+            var number = Helper.ReadFile(Path.Combine(blockPath, name!, "dev"));
+            if ((number is null) || !mountPoints.TryGetValue(number, out var mountInfo))
+            {
+                mountPoints.TryGetValue(deviceName, out mountInfo);
+            }
 
             yield return new PartitionInfo
             {
                 Index = index++,
                 DeviceName = deviceName,
                 Name = name!,
-                Size = sectors * disk.LogicalBlockSize,
+                Size = sectors * Helper.SectorSize,
                 MountPoint = mountInfo?.MountPoint,
                 FileSystem = mountInfo?.FileSystem
             };
@@ -52,26 +56,32 @@ public static class DiskInfoExtensions
 
     private static Dictionary<string, (string MountPoint, string FileSystem)?> GetMountPoints()
     {
+        const string separator = " - ";
+
         var result = new Dictionary<string, (string MountPoint, string FileSystem)?>(StringComparer.Ordinal);
 
-        var range = (Span<Range>)stackalloc Range[5];
-        using var reader = new StreamReader(ProcMountsPath);
+        var mountRange = (Span<Range>)stackalloc Range[6];
+        var sourceRange = (Span<Range>)stackalloc Range[3];
+        using var reader = new StreamReader(ProcMountInfoPath);
         while (reader.ReadLine() is { } line)
         {
-            range.Clear();
             var span = line.AsSpan();
-            if (span.Split(range, ' ', StringSplitOptions.RemoveEmptyEntries) < 4)
+            var index = span.IndexOf(separator);
+            if (index < 0)
             {
                 continue;
             }
 
-            var device = span[range[0]];
-            if (device.StartsWith("/dev/"))
+            var mount = span[..index];
+            var source = span[(index + separator.Length)..];
+            if ((mount.Split(mountRange, ' ') < 6) || (source.Split(sourceRange, ' ') < 3))
             {
-                var mountPoint = span[range[1]].ToString();
-                var fileSystem = span[range[2]].ToString();
-                result[device.ToString()] = (mountPoint, fileSystem);
+                continue;
             }
+
+            var mountInfo = (Helper.DecodeOctalEscape(mount[mountRange[4]]), Helper.DecodeOctalEscape(source[sourceRange[0]]));
+            result.TryAdd(mount[mountRange[2]].ToString(), mountInfo);
+            result.TryAdd(Helper.DecodeOctalEscape(source[sourceRange[1]]), mountInfo);
         }
 
         return result;

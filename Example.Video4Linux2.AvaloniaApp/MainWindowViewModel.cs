@@ -150,7 +150,7 @@ public partial class MainWindowViewModel : ExtendViewModelBase
         var slot = bufferManager.NextSlot();
         lock (slot.Lock)
         {
-            ImageHelper.ConvertYUYV2RGBA(frame.Span, slot.Buffer);
+            ImageHelper.ConvertYUYV2RGBA(frame.Span, slot.Buffer, bufferManager.Width, bufferManager.Height, capture.BytesPerLine);
 
             if (detectSetting.Enable)
             {

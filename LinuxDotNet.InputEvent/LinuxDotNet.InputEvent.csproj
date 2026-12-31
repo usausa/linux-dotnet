@@ -9,7 +9,7 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.InputEvent</PackageId>
     <Title>LinuxDotNet.InputEvent</Title>
-    <Description>LinuxDotNet.InputEvent.</Description>
+    <Description>Input event device library for Linux.</Description>
     <PackageTags>linux keyboard</PackageTags>
   </PropertyGroup>
 

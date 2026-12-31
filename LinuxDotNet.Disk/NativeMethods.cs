@@ -15,13 +15,14 @@ internal static partial class NativeMethods
     //------------------------------------------------------------------------
 
     public const int O_RDONLY = 0;
+    public const int O_CLOEXEC = 0x80000;
 
     public const int EPERM = 1;
     public const int EIO = 5;
     public const int EACCES = 13;
 
-    public const ulong SG_IO = 0x2285;
-    public const ulong NVME_IOCTL_ADMIN_CMD = 0xC0484E41;
+    public const nuint SG_IO = 0x2285;
+    public const nuint NVME_IOCTL_ADMIN_CMD = 0xC0484E41;
 
     public const int SG_DXFER_NONE = -1;
     public const int SG_DXFER_FROM_DEV = -3;
@@ -29,15 +30,6 @@ internal static partial class NativeMethods
     public const uint SG_INFO_OK_MASK = 0x1;
 
     public const uint SG_INFO_OK = 0x0;
-
-    // Linux major numbers
-
-    public const int NVME_MAJOR = 259;
-    public const int SCSI_DISK0_MAJOR = 8;
-    public const int IDE0_MAJOR = 3;
-    public const int IDE1_MAJOR = 22;
-    public const int MMC_BLOCK_MAJOR = 179;
-    public const int VIRTBLK_MAJOR = 252;
 
     //------------------------------------------------------------------------
     // Struct
@@ -133,10 +125,10 @@ internal static partial class NativeMethods
     public static partial int close(int fd);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int ioctl(int fd, ulong request, void* argp);
+    public static partial int ioctl(int fd, nuint request, void* argp);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int ioctl(int fd, ulong request, ref nvme_admin_cmd data);
+    public static partial int ioctl(int fd, nuint request, ref nvme_admin_cmd data);
 
     //------------------------------------------------------------------------
     // Helper

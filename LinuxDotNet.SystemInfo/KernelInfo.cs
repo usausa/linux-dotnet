@@ -55,10 +55,14 @@ public sealed class KernelInfo
 
     private void ParseOsRelease()
     {
-        const string path = "/etc/os-release";
+        var path = "/etc/os-release";
         if (!File.Exists(path))
         {
-            return;
+            path = "/usr/lib/os-release";
+            if (!File.Exists(path))
+            {
+                return;
+            }
         }
 
         try

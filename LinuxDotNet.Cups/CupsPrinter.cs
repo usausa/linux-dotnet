@@ -17,6 +17,17 @@ public static class CupsPrinter
         return Marshal.PtrToStringUTF8(errorPtr) ?? "Unknown error";
     }
 
+    private static IntPtr Connect()
+    {
+        var http = httpConnectEncrypt(cupsServer(), ippPort(), cupsEncryption());
+        if (http == IntPtr.Zero)
+        {
+            throw new InvalidOperationException($"Failed to connect cups server. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
+        }
+
+        return http;
+    }
+
     //--------------------------------------------------------------------------------
     // Information
     //--------------------------------------------------------------------------------
@@ -96,11 +107,7 @@ public static class CupsPrinter
         var response = IntPtr.Zero;
         try
         {
-            http = httpConnectEncrypt("localhost", 631, 0);
-            if (http == IntPtr.Zero)
-            {
-                throw new InvalidOperationException($"Failed to connect cups server. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
-            }
+            http = Connect();
 
             // Create IPP request
             request = ippNewRequest(IPP_OP_GET_PRINTER_ATTRIBUTES);
@@ -212,11 +219,7 @@ public static class CupsPrinter
         var response = IntPtr.Zero;
         try
         {
-            http = httpConnectEncrypt("localhost", 631, 0);
-            if (http == IntPtr.Zero)
-            {
-                throw new InvalidOperationException($"Failed to connect cups server. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
-            }
+            http = Connect();
 
             // Create IPP request
             request = ippNewRequest(IPP_OP_GET_PRINTER_ATTRIBUTES);
@@ -398,19 +401,17 @@ public static class CupsPrinter
         var http = IntPtr.Zero;
         var optionsPtr = IntPtr.Zero;
         var numOptions = 0;
+        var jobId = 0;
+        var completed = false;
         try
         {
             // Options
             numOptions = BuildOptions(options, ref optionsPtr);
 
-            http = httpConnectEncrypt("localhost", 631, HTTP_ENCRYPTION_IF_REQUESTED);
-            if (http == IntPtr.Zero)
-            {
-                throw new InvalidOperationException($"Failed to connect cups server. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
-            }
+            http = Connect();
 
             // Create job
-            var jobId = cupsCreateJob(http, printer, options.JobTitle, numOptions, optionsPtr);
+            jobId = cupsCreateJob(http, printer, options.JobTitle, numOptions, optionsPtr);
             if (jobId == 0)
             {
                 throw new InvalidOperationException($"Failed to create job. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
@@ -428,7 +429,7 @@ public static class CupsPrinter
             int read;
             while ((read = stream.Read(buffer, 0, buffer.Length)) > 0)
             {
-                status = cupsWriteRequestData(http, buffer, read);
+                status = cupsWriteRequestData(http, buffer, (nuint)read);
                 if (status != HTTP_CONTINUE)
                 {
                     throw new InvalidOperationException($"Failed to write request data. status=[{status}], error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
@@ -442,10 +443,16 @@ public static class CupsPrinter
                 throw new InvalidOperationException($"Failed to finish document. status=[{status}], error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
             }
 
+            completed = true;
             return jobId;
         }
         finally
         {
+            if (!completed && (jobId != 0))
+            {
+                _ = cupsCancelJob(printer, jobId);
+            }
+
             if (optionsPtr != IntPtr.Zero)
             {
                 cupsFreeOptions(numOptions, optionsPtr);
@@ -477,11 +484,7 @@ public static class CupsPrinter
             // Options
             numOptions = BuildOptions(options, ref optionsPtr);
 
-            http = httpConnectEncrypt("localhost", 631, HTTP_ENCRYPTION_IF_REQUESTED);
-            if (http == IntPtr.Zero)
-            {
-                throw new InvalidOperationException($"Failed to connect cups server. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
-            }
+            http = Connect();
 
             // Create job
             jobId = cupsCreateJob(http, printer, options.JobTitle, numOptions, optionsPtr);
@@ -501,7 +504,7 @@ public static class CupsPrinter
             int read;
             while ((read = await stream.ReadAsync(buffer, cancellationToken).ConfigureAwait(false)) > 0)
             {
-                status = cupsWriteRequestData(http, buffer, read);
+                status = cupsWriteRequestData(http, buffer, (nuint)read);
                 if (status != HTTP_CONTINUE)
                 {
                     throw new InvalidOperationException($"Failed to write request data. status=[{status}], error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
@@ -594,7 +597,12 @@ public static class CupsPrinter
         var numJobs = 0;
         try
         {
-            numJobs = cupsGetJobs(ref jobsPtr, printer ?? string.Empty, myJobsOnly ? 1 : 0, -1);
+            numJobs = cupsGetJobs(ref jobsPtr, printer, myJobsOnly ? 1 : 0, -1);
+            if (numJobs < 0)
+            {
+                throw new InvalidOperationException($"Failed to get jobs. error=[{cupsLastError()}], message=[{GetLastErrorMessage()}]");
+            }
+
             for (var i = 0; i < numJobs; i++)
             {
                 var currentJobPtr = IntPtr.Add(jobsPtr, i * sizeof(cups_job_t));

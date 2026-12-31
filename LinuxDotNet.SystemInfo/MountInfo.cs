@@ -47,7 +47,10 @@ public sealed class MountInfo
     {
         "sysfs", "proc", "devtmpfs", "devpts", "tmpfs", "securityfs", "cgroup", "cgroup2",
         "pstore", "bpf", "debugfs", "tracefs", "hugetlbfs", "mqueue", "configfs", "fusectl",
-        "ramfs", "rpc_pipefs", "overlay", "aufs", "squashfs"
+        "ramfs", "rpc_pipefs", "overlay", "aufs", "squashfs",
+        "autofs", "binfmt_misc", "efivarfs", "nsfs", "selinuxfs", "smackfs", "apparmorfs",
+        "resctrl", "cpuset", "nfsd", "rootfs",
+        "fuse.lxcfs", "fuse.portal", "fuse.gvfsd-fuse", "fuse.snapfuse", "fuse.squashfuse"
     };
 
     private static readonly Dictionary<string, MountOption> OptionMap = new(StringComparer.OrdinalIgnoreCase)
@@ -73,6 +76,8 @@ public sealed class MountInfo
 
     private static readonly Dictionary<string, MountOption>.AlternateLookup<ReadOnlySpan<char>> OptionLookup = OptionMap.GetAlternateLookup<ReadOnlySpan<char>>();
 
+    internal string DeviceNumber { get; }
+
     public string MountPoint { get; }
 
     public string FileSystem { get; }
@@ -87,8 +92,9 @@ public sealed class MountInfo
     // Constructor
     //--------------------------------------------------------------------------------
 
-    private MountInfo(string mountPoint, string fileSystem, string deviceName, MountOption option)
+    private MountInfo(string deviceNumber, string mountPoint, string fileSystem, string deviceName, MountOption option)
     {
+        DeviceNumber = deviceNumber;
         MountPoint = mountPoint;
         FileSystem = fileSystem;
         DeviceName = deviceName;
@@ -105,51 +111,48 @@ public sealed class MountInfo
         return GetMountsCore(x => includeVirtual || (!VirtualFileSystems.Contains(x.FileSystem) && (x.DeviceName != "none")));
     }
 
-    internal static IReadOnlyList<MountInfo> GetMountsForDevice(string deviceName)
+    internal static IReadOnlyList<MountInfo> GetMountsForDevice(string deviceName, string deviceNumber)
     {
         var devicePath = $"/dev/{deviceName}";
-        return GetMountsCore(x => x.DeviceName == devicePath);
+        return GetMountsCore(x => (x.DeviceNumber == deviceNumber) || (x.DeviceName == devicePath));
     }
 
     private static List<MountInfo> GetMountsCore(Func<MountInfo, bool> filter)
     {
+        const string separator = " - ";
+
         var list = new List<MountInfo>();
 
-        var range = (Span<Range>)stackalloc Range[6];
-        using var reader = new StreamReader("/proc/mounts");
+        var mountRange = (Span<Range>)stackalloc Range[7];
+        var sourceRange = (Span<Range>)stackalloc Range[3];
+        using var reader = new StreamReader("/proc/self/mountinfo");
         while (reader.ReadLine() is { } line)
         {
-            range.Clear();
             var span = line.AsSpan();
-            var count = span.Split(range, ' ', StringSplitOptions.RemoveEmptyEntries);
-            if (count < 4)
+            var index = span.IndexOf(separator);
+            if (index < 0)
             {
                 continue;
             }
 
-            var device = DecodeOctalEscape(span[range[0]]);
-            var mountPoint = DecodeOctalEscape(span[range[1]]);
-            var fsType = DecodeOctalEscape(span[range[2]]);
-            var option = MountOption.None;
-            var remaining = span[range[3]];
-            while (!remaining.IsEmpty)
+            var target = span[..index];
+            var source = span[(index + separator.Length)..];
+            if ((target.Split(mountRange, ' ') < 6) || (source.Split(sourceRange, ' ') < 3))
             {
-                var commaIndex = remaining.IndexOf(',');
-                var key = commaIndex >= 0 ? remaining[..commaIndex] : remaining;
-                if (TryGetOption(key, out var value))
-                {
-                    option |= value;
-                }
-
-                if (commaIndex < 0)
-                {
-                    break;
-                }
-
-                remaining = remaining[(commaIndex + 1)..];
+                continue;
             }
 
-            var mount = new MountInfo(mountPoint, fsType, device, option);
+            var deviceNumber = target[mountRange[2]].ToString();
+            var mountPoint = DecodeOctalEscape(target[mountRange[4]]);
+            var fsType = DecodeOctalEscape(source[sourceRange[0]]);
+            var device = DecodeOctalEscape(source[sourceRange[1]]);
+            var option = ParseOption(target[mountRange[5]]) | ParseOption(source[sourceRange[2]]);
+            if (option.IsReadonly())
+            {
+                option &= ~MountOption.ReadWrite;
+            }
+
+            var mount = new MountInfo(deviceNumber, mountPoint, fsType, device, option);
 
             if (filter(mount))
             {
@@ -163,6 +166,29 @@ public sealed class MountInfo
     //--------------------------------------------------------------------------------
     // Helper
     //--------------------------------------------------------------------------------
+
+    private static MountOption ParseOption(ReadOnlySpan<char> value)
+    {
+        var option = MountOption.None;
+        while (!value.IsEmpty)
+        {
+            var commaIndex = value.IndexOf(',');
+            var key = commaIndex >= 0 ? value[..commaIndex] : value;
+            if (TryGetOption(key, out var flag))
+            {
+                option |= flag;
+            }
+
+            if (commaIndex < 0)
+            {
+                break;
+            }
+
+            value = value[(commaIndex + 1)..];
+        }
+
+        return option;
+    }
 
     private static bool TryGetOption(ReadOnlySpan<char> key, out MountOption value)
     {

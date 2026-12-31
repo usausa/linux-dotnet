@@ -34,6 +34,7 @@ public sealed class InformationCommand : ICommandHandler
         {
             Console.WriteLine($"Device: {device.Device}");
             Console.WriteLine($"Available: {device.IsAvailable}");
+            Console.WriteLine($"LastError: {device.LastError}");
             Console.WriteLine($"Name: {device.Name}");
             Console.WriteLine($"Driver: {device.Driver}");
             Console.WriteLine($"Bus: {device.BusInfo}");
@@ -98,7 +99,7 @@ public sealed class ControlsCommand : ICommandHandler
         using var capture = new VideoCapture(Device);
         if (!capture.Open())
         {
-            Console.WriteLine("Open failed.");
+            Console.WriteLine($"Open failed. error=[{capture.LastError}]");
             return ValueTask.CompletedTask;
         }
 
@@ -150,7 +151,7 @@ public sealed class CaptureCommand : ICommandHandler
         var ret = capture.Open(Width, Height, CommandBuilderExtensions.ParseFormat(Format));
         if (!ret)
         {
-            Console.WriteLine("Open failed.");
+            Console.WriteLine($"Open failed. error=[{capture.LastError}]");
             return ValueTask.CompletedTask;
         }
 
@@ -205,11 +206,16 @@ public sealed class CaptureCommand : ICommandHandler
             Console.WriteLine($"Capture failed: errno={error}");
         };
 
-        capture.StartCapture();
+        if (capture.StartCapture())
+        {
+            Console.ReadLine();
 
-        Console.ReadLine();
-
-        capture.StopCapture();
+            capture.StopCapture();
+        }
+        else
+        {
+            Console.WriteLine($"Start failed. error=[{capture.LastError}]");
+        }
 
         Console.CursorVisible = true;
 
@@ -247,7 +253,7 @@ public sealed class SnapshotCommand : ICommandHandler
         var ret = capture.Open(width, height, CommandBuilderExtensions.ParseFormat(Format));
         if (!ret)
         {
-            Console.WriteLine("Open failed.");
+            Console.WriteLine($"Open failed. error=[{capture.LastError}]");
             return ValueTask.CompletedTask;
         }
 
@@ -259,7 +265,7 @@ public sealed class SnapshotCommand : ICommandHandler
         using var writer = new PooledBufferWriter<byte>(width * height * 2);
         if (!capture.Snapshot(writer))
         {
-            Console.WriteLine("Snapshot failed.");
+            Console.WriteLine($"Snapshot failed. error=[{capture.LastError}]");
             return ValueTask.CompletedTask;
         }
 
@@ -270,12 +276,12 @@ public sealed class SnapshotCommand : ICommandHandler
         }
 
         var buffer = new byte[width * height * 4];
-        ImageHelper.ConvertYUYV2RGBA(writer.WrittenSpan, buffer);
+        ImageHelper.ConvertYUYV2RGBA(writer.WrittenSpan, buffer, width, height, capture.BytesPerLine);
 
         var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
         using var image = SKImage.FromPixelCopy(info, buffer, width * 4);
         using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
-        using var stream = File.OpenWrite(Output);
+        using var stream = File.Create(Output);
         data.SaveTo(stream);
 
         return ValueTask.CompletedTask;

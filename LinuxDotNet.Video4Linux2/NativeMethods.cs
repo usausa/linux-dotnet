@@ -53,6 +53,7 @@ internal static partial class NativeMethods
     // open
     public const int O_RDWR = 2;
     public const int O_NONBLOCK = 0x800;
+    public const int O_CLOEXEC = 0x80000;
 
     // mmap
     public const int PROT_READ = 0x1;
@@ -125,8 +126,14 @@ internal static partial class NativeMethods
     public const short POLLIN = 0x0001;
 
     // errno
+    public const int EPERM = 1;
+    public const int ENOENT = 2;
     public const int EINTR = 4;
+    public const int ENXIO = 6;
     public const int EAGAIN = 11;
+    public const int EACCES = 13;
+    public const int ENODEV = 19;
+    public const int EINVAL = 22;
 
     //------------------------------------------------------------------------
     // Struct
@@ -144,7 +151,8 @@ internal static partial class NativeMethods
         public fixed byte bus_info[BusInfoSize];
         public uint version;
         public uint capabilities;
-        public fixed uint reserved[4];
+        public uint device_caps;
+        public fixed uint reserved[3];
     }
 
     [StructLayout(LayoutKind.Sequential, Pack = 8)]
@@ -424,7 +432,7 @@ internal static partial class NativeMethods
     public static partial int close(int fd);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int ioctl(int fd, ulong request, IntPtr argp);
+    public static partial int ioctl(int fd, nuint request, IntPtr argp);
 
     [LibraryImport("libc", SetLastError = true)]
     public static partial IntPtr mmap(IntPtr addr, IntPtr length, int prot, int flags, int fd, long offset);
@@ -433,7 +441,7 @@ internal static partial class NativeMethods
     public static partial int munmap(IntPtr addr, IntPtr length);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int poll(ref pollfd fds, uint nfds, int timeout);
+    public static partial int poll(ref pollfd fds, nuint nfds, int timeout);
 
     //------------------------------------------------------------------------
     // Initialize

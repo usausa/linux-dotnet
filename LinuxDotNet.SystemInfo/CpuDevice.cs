@@ -67,13 +67,16 @@ public sealed class CpuPower
 
     public ulong Energy { get; private set; }
 
+    public ulong MaxEnergyRange { get; }
+
     //--------------------------------------------------------------------------------
     // Constructor
     //--------------------------------------------------------------------------------
 
-    internal CpuPower(string name, KernelFile file)
+    internal CpuPower(string name, ulong maxEnergyRange, KernelFile file)
     {
         Name = name;
+        MaxEnergyRange = maxEnergyRange;
         this.file = file;
         Update();
     }
@@ -243,8 +246,9 @@ public sealed partial class CpuDevice : IDisposable
             return;
         }
 
+        var maxEnergyRange = UInt64.TryParse(FileHelper.ReadTrimmedText(Path.Combine(path, "max_energy_range_uj")), CultureInfo.InvariantCulture, out var range) ? range : 0;
         var file = new KernelFile(energyPath, bufferSize: 64, singleRead: true);
-        var power = new CpuPower(name, file);
+        var power = new CpuPower(name, maxEnergyRange, file);
         if (!file.Opened)
         {
             file.Dispose();

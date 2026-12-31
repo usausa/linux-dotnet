@@ -9,8 +9,12 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.SystemInfo</PackageId>
     <Title>LinuxDotNet.SystemInfo</Title>
-    <Description>LinuxDotNet.SystemInfo.</Description>
+    <Description>System information library for Linux.</Description>
     <PackageTags>linux system</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LinuxDotNet.SystemInfo.Tests" />
+  </ItemGroup>
 
 </Project>

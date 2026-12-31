@@ -30,4 +30,9 @@
     <File Path="LinuxDotNet.sln.DotSettings" />
     <File Path="README.md" />
   </Folder>
+  <Folder Name="/Test/">
+    <Project Path="LinuxDotNet.Disk.Tests/LinuxDotNet.Disk.Tests.csproj" />
+    <Project Path="LinuxDotNet.SystemInfo.Tests/LinuxDotNet.SystemInfo.Tests.csproj" />
+    <Project Path="LinuxDotNet.Video4Linux2.Tests/LinuxDotNet.Video4Linux2.Tests.csproj" />
+  </Folder>
 </Solution>

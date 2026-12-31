@@ -61,8 +61,8 @@ internal static partial class NativeMethods
     [LibraryImport("libc", SetLastError = true)]
     public static partial long sysconf(int name);
 
-    [LibraryImport("libc", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
-    public static partial int statfs64(string path, ref statfs buf);
+    [LibraryImport("libc", EntryPoint = "statfs", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
+    public static partial int statfs_path(string path, ref statfs buf);
 
     [LibraryImport("libc", SetLastError = true, StringMarshalling = StringMarshalling.Utf8)]
     public static partial IntPtr opendir(string name);
@@ -71,7 +71,7 @@ internal static partial class NativeMethods
     public static partial void rewinddir(SafeDirectoryHandle dirp);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial dirent64* readdir64(SafeDirectoryHandle dirp);
+    public static partial dirent64* readdir(SafeDirectoryHandle dirp);
 
     [LibraryImport("libc")]
     public static partial int closedir(IntPtr dirp);

@@ -48,6 +48,8 @@ public sealed class DiskStat : IDisposable
 
     private readonly KernelFile file;
 
+    private readonly bool includePartition;
+
     private readonly List<DiskStatEntry> devices = [];
 
     private bool disposed;
@@ -60,14 +62,15 @@ public sealed class DiskStat : IDisposable
     // Constructor
     //--------------------------------------------------------------------------------
 
-    private DiskStat(KernelFile file)
+    private DiskStat(KernelFile file, bool includePartition)
     {
         this.file = file;
+        this.includePartition = includePartition;
     }
 
-    internal static DiskStat Create()
+    internal static DiskStat Create(bool includePartition)
     {
-        var instance = new DiskStat(new KernelFile("/proc/diskstats"));
+        var instance = new DiskStat(new KernelFile("/proc/diskstats"), includePartition);
         instance.Update();
         return instance;
     }
@@ -103,18 +106,24 @@ public sealed class DiskStat : IDisposable
 
         var values = (Span<ulong>)stackalloc ulong[ValueCount];
         var added = false;
+        var disk = default(DiskStatEntry);
         var remaining = file.Content;
         while (TryReadLine(ref remaining, out var line))
         {
             // major minor name and the counters (14 or more tokens)
-            var deviceClass = (DeviceClass)ParseInt32(NextToken(ref line));
-            if (!deviceClass.IsPhysicalStorage())
+            _ = NextToken(ref line);
+            _ = NextToken(ref line);
+            var name = NextToken(ref line);
+            if (!DeviceClassExtensions.Parse(name).IsPhysicalStorage())
             {
                 continue;
             }
 
-            _ = NextToken(ref line);
-            var name = NextToken(ref line);
+            if (!includePartition && (disk is not null) && IsPartition(disk.RawName, name))
+            {
+                continue;
+            }
+
             if (!TryParseValues(ref line, values))
             {
                 continue;
@@ -138,6 +147,7 @@ public sealed class DiskStat : IDisposable
             }
 
             device.Live = true;
+            disk = device;
 
             device.ReadCompleted = values[0];
             device.ReadMerged = values[1];
@@ -173,6 +183,27 @@ public sealed class DiskStat : IDisposable
     //--------------------------------------------------------------------------------
     // Helper
     //--------------------------------------------------------------------------------
+
+    private static bool IsPartition(ReadOnlySpan<byte> disk, ReadOnlySpan<byte> name)
+    {
+        if (!name.StartsWith(disk))
+        {
+            return false;
+        }
+
+        var suffix = name[disk.Length..];
+        if (disk[^1] is >= (byte)'0' and <= (byte)'9')
+        {
+            if (suffix.IsEmpty || (suffix[0] != (byte)'p'))
+            {
+                return false;
+            }
+
+            suffix = suffix[1..];
+        }
+
+        return !suffix.IsEmpty && !suffix.ContainsAnyExceptInRange((byte)'0', (byte)'9');
+    }
 
     private static bool TryParseValues(ref ReadOnlySpan<byte> line, scoped Span<ulong> values)
     {

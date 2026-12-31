@@ -1,9 +1,14 @@
 namespace LinuxDotNet.SystemInfo;
 
 using System.Globalization;
+using System.Text;
+
+using static LinuxDotNet.SystemInfo.KernelFileParser;
 
 public sealed class PartitionInfo
 {
+    internal string DeviceNumber { get; init; } = string.Empty;
+
     public string Name { get; init; } = default!;
 
     public DeviceClass DeviceClass { get; init; }
@@ -16,22 +21,26 @@ public sealed class PartitionInfo
     // Factory
     //--------------------------------------------------------------------------------
 
-    internal static IReadOnlyList<PartitionInfo> GetPartitions(bool includeAll = false)
+    internal static IReadOnlyList<PartitionInfo> GetPartitions(bool includeAll = false) =>
+        Parse(File.ReadAllBytes("/proc/partitions"), includeAll);
+
+    internal static IReadOnlyList<PartitionInfo> Parse(ReadOnlySpan<byte> content, bool includeAll)
     {
         var partitions = new List<PartitionInfo>();
 
-        var range = (Span<Range>)stackalloc Range[5];
-        using var reader = new StreamReader("/proc/partitions");
-        while (reader.ReadLine() is { } line)
+        _ = TryReadLine(ref content, out _);
+        while (TryReadLine(ref content, out var line))
         {
-            range.Clear();
-            var span = line.AsSpan();
-            if (span.Split(range, ' ', StringSplitOptions.RemoveEmptyEntries) < 4)
+            var major = ParseInt32(NextToken(ref line));
+            var minor = ParseInt32(NextToken(ref line));
+            var blocks = ParseUInt64(NextToken(ref line));
+            var name = NextToken(ref line);
+            if (name.IsEmpty)
             {
                 continue;
             }
 
-            var deviceClass = Int32.TryParse(span[range[0]], CultureInfo.InvariantCulture, out var major) ? (DeviceClass)major : DeviceClass.Unknown;
+            var deviceClass = DeviceClassExtensions.Parse(name);
             if (!includeAll && !deviceClass.IsPhysicalStorage())
             {
                 continue;
@@ -39,10 +48,11 @@ public sealed class PartitionInfo
 
             partitions.Add(new PartitionInfo
             {
-                Name = span[range[3]].ToString(),
+                DeviceNumber = String.Create(CultureInfo.InvariantCulture, $"{major}:{minor}"),
+                Name = Encoding.UTF8.GetString(name),
                 DeviceClass = deviceClass,
-                No = Int32.TryParse(span[range[1]], CultureInfo.InvariantCulture, out var minor) ? minor : 0,
-                Blocks = UInt64.TryParse(span[range[2]], CultureInfo.InvariantCulture, out var blocks) ? blocks : 0
+                No = minor,
+                Blocks = blocks
             });
         }
 
@@ -53,5 +63,5 @@ public sealed class PartitionInfo
     // Mount
     //--------------------------------------------------------------------------------
 
-    public IReadOnlyList<MountInfo> GetMounts() => MountInfo.GetMountsForDevice(Name);
+    public IReadOnlyList<MountInfo> GetMounts() => MountInfo.GetMountsForDevice(Name, DeviceNumber);
 }

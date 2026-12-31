@@ -1,9 +1,12 @@
 namespace LinuxDotNet.Disk;
 
 using System.Globalization;
+using System.Text;
 
 internal static class Helper
 {
+    public const uint SectorSize = 512;
+
     public static short KelvinToCelsius(ushort value) => (short)(value > 0 ? value - 273 : Int16.MinValue);
 
     private static bool TryReadTrimmedText(string path, out string value)
@@ -58,4 +61,43 @@ internal static class Helper
             _ => null
         };
     }
+
+    public static string DecodeOctalEscape(ReadOnlySpan<char> value)
+    {
+        var index = value.IndexOf('\\');
+        if (index < 0)
+        {
+            return value.ToString();
+        }
+
+        var builder = new StringBuilder(value.Length);
+        while (true)
+        {
+            builder.Append(value[..index]);
+
+            if ((index + 3 < value.Length) &&
+                IsOctalDigit(value[index + 1]) &&
+                IsOctalDigit(value[index + 2]) &&
+                IsOctalDigit(value[index + 3]))
+            {
+                var code = ((value[index + 1] - '0') * 64) + ((value[index + 2] - '0') * 8) + (value[index + 3] - '0');
+                builder.Append((char)code);
+                value = value[(index + 4)..];
+            }
+            else
+            {
+                builder.Append('\\');
+                value = value[(index + 1)..];
+            }
+
+            index = value.IndexOf('\\');
+            if (index < 0)
+            {
+                builder.Append(value);
+                return builder.ToString();
+            }
+        }
+    }
+
+    private static bool IsOctalDigit(char value) => value is >= '0' and <= '7';
 }

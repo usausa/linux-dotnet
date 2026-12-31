@@ -2,24 +2,17 @@ namespace LinuxDotNet.Video4Linux2;
 
 using System;
 using System.Buffers;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 using static LinuxDotNet.Video4Linux2.NativeMethods;
 
-// ReSharper disable StructCanBeMadeReadOnly
-#pragma warning disable CA1815
-public readonly struct FrameBuffer
+public readonly ref struct FrameBuffer
 {
-    private readonly IntPtr buffer;
+    public ReadOnlySpan<byte> Span { get; }
 
-    private readonly int length;
+    public int Length => Span.Length;
 
-#pragma warning disable IDE0032
-    public int Length => length;
-#pragma warning restore IDE0032
-
-    public bool IsEmpty => (buffer == IntPtr.Zero) || (length == 0);
+    public bool IsEmpty => Span.IsEmpty;
 
     public uint Sequence { get; }
 
@@ -27,47 +20,16 @@ public readonly struct FrameBuffer
 
     public bool IsError { get; }
 
-    public ReadOnlySpan<byte> Span
+    internal FrameBuffer(ReadOnlySpan<byte> span, uint sequence, TimeSpan timestamp, bool isError)
     {
-        [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get
-        {
-            if (IsEmpty)
-            {
-                return [];
-            }
-
-            // ReSharper disable once RedundantUnsafeContext
-            unsafe
-            {
-                return new Span<byte>((void*)buffer, length);
-            }
-        }
-    }
-
-    internal FrameBuffer(IntPtr buffer, int length, uint sequence, TimeSpan timestamp, bool isError)
-    {
-        this.buffer = buffer;
-        this.length = length;
+        Span = span;
         Sequence = sequence;
         Timestamp = timestamp;
         IsError = isError;
     }
 
-    public byte[] ToArray()
-    {
-        if (IsEmpty)
-        {
-            return [];
-        }
-
-        var array = new byte[length];
-        Span.CopyTo(array);
-        return array;
-    }
+    public byte[] ToArray() => Span.ToArray();
 }
-#pragma warning restore CA1815
-// ReSharper restore StructCanBeMadeReadOnly
 
 #pragma warning disable CA1806
 public sealed class VideoCapture : IDisposable
@@ -92,7 +54,9 @@ public sealed class VideoCapture : IDisposable
 
     private Thread? captureThread;
 
-    private CancellationTokenSource? captureCts;
+    private volatile bool stopRequested;
+
+    private bool closeRequested;
 
     public int Width { get; private set; }
 
@@ -105,6 +69,8 @@ public sealed class VideoCapture : IDisposable
     public int ImageSize { get; private set; }
 
     public double FrameRate { get; private set; }
+
+    public int LastError { get; private set; }
 
     // ReSharper disable once InconsistentlySynchronizedField
     public bool IsOpen => fd >= 0;
@@ -138,10 +104,12 @@ public sealed class VideoCapture : IDisposable
             return false;
         }
 
-        fd = open(path, O_RDWR);
+        LastError = 0;
+
+        fd = open(path, O_RDWR | O_CLOEXEC);
         if (fd < 0)
         {
-            return false;
+            return OpenFailed(Marshal.GetLastPInvokeError());
         }
 
         // Set format
@@ -155,14 +123,12 @@ public sealed class VideoCapture : IDisposable
         format.fmt.pix.sizeimage = 0;
         if (ioctl(fd, VIDIOC_S_FMT, (IntPtr)(&format)) < 0)
         {
-            CloseInternal();
-            return false;
+            return OpenFailed(Marshal.GetLastPInvokeError());
         }
 
         if (format.fmt.pix.pixelformat != (uint)pixelFormat)
         {
-            CloseInternal();
-            return false;
+            return OpenFailed(EINVAL);
         }
 
         Width = (int)format.fmt.pix.width;
@@ -180,8 +146,7 @@ public sealed class VideoCapture : IDisposable
         requestBuffers.reserved[1] = 0;
         if (ioctl(fd, VIDIOC_REQBUFS, (IntPtr)(&requestBuffers)) < 0)
         {
-            CloseInternal();
-            return false;
+            return OpenFailed(Marshal.GetLastPInvokeError());
         }
 
         buffers = new IntPtr[requestBuffers.count];
@@ -197,8 +162,7 @@ public sealed class VideoCapture : IDisposable
             buffer.memory = V4L2_MEMORY_MMAP;
             if (ioctl(fd, VIDIOC_QUERYBUF, (IntPtr)(&buffer)) < 0)
             {
-                CloseInternal();
-                return false;
+                return OpenFailed(Marshal.GetLastPInvokeError());
             }
 
             // Memory map
@@ -206,8 +170,7 @@ public sealed class VideoCapture : IDisposable
             bufferLengths[i] = (int)buffer.length;
             if (buffers[i] == new IntPtr(-1))
             {
-                CloseInternal();
-                return false;
+                return OpenFailed(Marshal.GetLastPInvokeError());
             }
         }
 
@@ -221,6 +184,13 @@ public sealed class VideoCapture : IDisposable
         }
 
         return true;
+    }
+
+    private bool OpenFailed(int error)
+    {
+        LastError = error;
+        CloseInternal();
+        return false;
     }
 
     private bool QueueAllBuffers()
@@ -238,6 +208,26 @@ public sealed class VideoCapture : IDisposable
         }
 
         return true;
+    }
+
+    private bool StartStreaming()
+    {
+        var type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        if (QueueAllBuffers() && (ioctl(fd, VIDIOC_STREAMON, (IntPtr)(&type)) >= 0))
+        {
+            LastError = 0;
+            return true;
+        }
+
+        LastError = Marshal.GetLastPInvokeError();
+        StopStreaming();
+        return false;
+    }
+
+    private void StopStreaming()
+    {
+        var type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+        ioctl(fd, VIDIOC_STREAMOFF, (IntPtr)(&type));
     }
 
     public bool SetFrameRate(int fps)
@@ -303,6 +293,7 @@ public sealed class VideoCapture : IDisposable
 
     public bool Close()
     {
+        Thread? thread;
         lock (sync)
         {
             if (!IsOpen)
@@ -310,15 +301,18 @@ public sealed class VideoCapture : IDisposable
                 return true;
             }
 
-            if (!StopCaptureCore())
+            thread = captureThread;
+            if (thread is null)
             {
-                return false;
+                CloseInternal();
+                return true;
             }
 
-            CloseInternal();
-
-            return true;
+            closeRequested = true;
+            stopRequested = true;
         }
+
+        return WaitCaptureThread(thread);
     }
 
     private void CloseInternal()
@@ -338,6 +332,7 @@ public sealed class VideoCapture : IDisposable
             close(fd);
         }
         fd = -1;
+        closeRequested = false;
 
         Width = 0;
         Height = 0;
@@ -365,14 +360,7 @@ public sealed class VideoCapture : IDisposable
             return false;
         }
 
-        if (!QueueAllBuffers())
-        {
-            return false;
-        }
-
-        // Start streaming
-        var type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        if (ioctl(fd, VIDIOC_STREAMON, (IntPtr)(&type)) < 0)
+        if (!StartStreaming())
         {
             return false;
         }
@@ -386,8 +374,10 @@ public sealed class VideoCapture : IDisposable
                     fd = fd,
                     events = POLLIN
                 };
-                if (poll(ref fds, 1, timeout) <= 0)
+                var ready = poll(ref fds, 1, timeout);
+                if (ready <= 0)
                 {
+                    LastError = ready < 0 ? Marshal.GetLastPInvokeError() : 0;
                     return false;
                 }
             }
@@ -398,6 +388,7 @@ public sealed class VideoCapture : IDisposable
             buffer.memory = V4L2_MEMORY_MMAP;
             if (ioctl(fd, VIDIOC_DQBUF, (IntPtr)(&buffer)) < 0)
             {
+                LastError = Marshal.GetLastPInvokeError();
                 return false;
             }
 
@@ -418,7 +409,7 @@ public sealed class VideoCapture : IDisposable
         }
         finally
         {
-            ioctl(fd, VIDIOC_STREAMOFF, (IntPtr)(&type));
+            StopStreaming();
         }
 
         return true;
@@ -439,22 +430,14 @@ public sealed class VideoCapture : IDisposable
             return false;
         }
 
-        if (!QueueAllBuffers())
-        {
-            return false;
-        }
-
-        // Start streaming
-        var type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        if (ioctl(fd, VIDIOC_STREAMON, (IntPtr)(&type)) < 0)
+        if (!StartStreaming())
         {
             return false;
         }
 
         // Start capture loop
-        var source = new CancellationTokenSource();
-        captureCts = source;
-        captureThread = new Thread(() => CaptureLoop(source.Token))
+        stopRequested = false;
+        captureThread = new Thread(CaptureThread)
         {
             IsBackground = true,
             Name = "V4L2 Capture"
@@ -466,40 +449,49 @@ public sealed class VideoCapture : IDisposable
 
     public bool StopCapture()
     {
+        Thread? thread;
         lock (sync)
         {
-            return StopCaptureCore();
+            thread = captureThread;
+            if (thread is null)
+            {
+                return true;
+            }
+
+            stopRequested = true;
+        }
+
+        return WaitCaptureThread(thread);
+    }
+
+    private static bool WaitCaptureThread(Thread thread) =>
+        (thread == Thread.CurrentThread) || thread.Join(StopTimeout);
+
+    private void CaptureThread()
+    {
+        try
+        {
+            CaptureLoop();
+        }
+        finally
+        {
+            lock (sync)
+            {
+                StopStreaming();
+
+                captureThread = null;
+
+                if (closeRequested)
+                {
+                    CloseInternal();
+                }
+            }
         }
     }
 
-    private bool StopCaptureCore()
+    private void CaptureLoop()
     {
-        if ((captureCts is null) || (captureThread is null))
-        {
-            return true;
-        }
-
-        captureCts.Cancel();
-        if (!captureThread.Join(StopTimeout))
-        {
-            return false;
-        }
-
-        captureThread = null;
-
-        captureCts.Dispose();
-        captureCts = null;
-
-        // Stop streaming
-        var type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-        ioctl(fd, VIDIOC_STREAMOFF, (IntPtr)(&type));
-
-        return true;
-    }
-
-    private void CaptureLoop(CancellationToken cancellationToken)
-    {
-        while (!cancellationToken.IsCancellationRequested)
+        while (!stopRequested)
         {
             var fds = new pollfd
             {
@@ -542,13 +534,15 @@ public sealed class VideoCapture : IDisposable
 
             if (buffer.index < buffers.Length)
             {
-                var handler = FrameCaptured;
-                handler?.Invoke(new FrameBuffer(
-                    buffers[buffer.index],
-                    (int)buffer.bytesused,
-                    buffer.sequence,
-                    TimeSpan.FromTicks((buffer.tv_sec * TimeSpan.TicksPerSecond) + (buffer.tv_usec * TimeSpan.TicksPerMicrosecond)),
-                    (buffer.flags & V4L2_BUF_FLAG_ERROR) != 0));
+                // ReSharper disable once RedundantUnsafeContext
+                unsafe
+                {
+                    FrameCaptured?.Invoke(new FrameBuffer(
+                        new ReadOnlySpan<byte>((void*)buffers[buffer.index], (int)buffer.bytesused),
+                        buffer.sequence,
+                        TimeSpan.FromTicks((buffer.tv_sec * TimeSpan.TicksPerSecond) + (buffer.tv_usec * TimeSpan.TicksPerMicrosecond)),
+                        (buffer.flags & V4L2_BUF_FLAG_ERROR) != 0));
+                }
             }
 
             // Re-queue buffer

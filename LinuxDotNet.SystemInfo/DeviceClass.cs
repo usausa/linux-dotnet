@@ -6,18 +6,6 @@ public enum DeviceClass
     IdeHdd = 3,
     ScsiDisk = 8,
     ScsiCdrom = 11,
-    IdeHdd2 = 22,
-    IdeHdd3 = 33,
-    IdeHdd4 = 34,
-    IdeHdd5 = 56,
-    IdeHdd6 = 57,
-    IdeCdrom = 65,
-    IdeCdrom2 = 66,
-    IdeCdrom3 = 67,
-    IdeCdrom4 = 68,
-    IdeCdrom5 = 69,
-    IdeCdrom6 = 70,
-    IdeCdrom7 = 71,
     Mmc = 179,
     XenVirtual = 202,
     VirtualBlock = 252,
@@ -33,13 +21,58 @@ internal static class DeviceClassExtensions
         {
             DeviceClass.IdeHdd => true,
             DeviceClass.ScsiDisk => true,
-            DeviceClass.IdeHdd2 => true,
-            DeviceClass.IdeHdd3 => true,
-            DeviceClass.IdeHdd4 => true,
-            DeviceClass.IdeHdd5 => true,
-            DeviceClass.IdeHdd6 => true,
             DeviceClass.Mmc => true,
+            DeviceClass.XenVirtual => true,
+            DeviceClass.VirtualBlock => true,
             DeviceClass.Nvme => true,
             _ => false
         };
+
+    // ReSharper disable StringLiteralTypo
+    public static DeviceClass Parse(ReadOnlySpan<byte> name)
+    {
+        if (name.StartsWith("nvme"u8))
+        {
+            return DeviceClass.Nvme;
+        }
+
+        if (name.StartsWith("mmcblk"u8))
+        {
+            return DeviceClass.Mmc;
+        }
+
+        if (name.StartsWith("xvd"u8))
+        {
+            return DeviceClass.XenVirtual;
+        }
+
+        if (name.StartsWith("dm-"u8))
+        {
+            return DeviceClass.DeviceMapper;
+        }
+
+        if (name.StartsWith("md"u8))
+        {
+            return DeviceClass.MdRaid;
+        }
+
+        if (name.StartsWith("sr"u8))
+        {
+            return DeviceClass.ScsiCdrom;
+        }
+
+        if ((name.Length < 3) || (name[1] != (byte)'d') || (name[2] is not (>= (byte)'a' and <= (byte)'z')))
+        {
+            return DeviceClass.Unknown;
+        }
+
+        return name[0] switch
+        {
+            (byte)'s' => DeviceClass.ScsiDisk,
+            (byte)'h' => DeviceClass.IdeHdd,
+            (byte)'v' => DeviceClass.VirtualBlock,
+            _ => DeviceClass.Unknown
+        };
+    }
+    // ReSharper restore StringLiteralTypo
 }

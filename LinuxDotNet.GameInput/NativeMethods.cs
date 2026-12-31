@@ -42,5 +42,5 @@ internal static partial class NativeMethods
     //------------------------------------------------------------------------
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int poll(ref pollFd fds, uint nfds, int timeout);
+    public static partial int poll(ref pollFd fds, nuint nfds, int timeout);
 }

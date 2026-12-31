@@ -24,37 +24,29 @@ public sealed class GameController : IDisposable
 
     private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(5);
 
-    private readonly Lock sync = new();
+    private readonly object sync = new();
 
     private readonly string deviceFile;
 
     private bool disposed;
 
-    private CancellationTokenSource? cts;
+    private Thread? processingThread;
 
-    private Task? processingTask;
+    private volatile bool stopRequested;
 
     private bool connected;
 
-    private bool[] buttonInitialized;
-    private bool[] axisInitialized;
-    private bool[] buttons;
-    private short[] axis;
+    private readonly bool[] buttonInitialized = new bool[256];
+    private readonly bool[] axisInitialized = new bool[256];
+    private readonly bool[] buttons = new bool[256];
+    private readonly short[] axis = new short[256];
+    private readonly short[] axisRest = new short[256];
 
     public bool IsConnected => Volatile.Read(ref connected);
 
     public GameController(string deviceFile = "/dev/input/js0")
     {
         this.deviceFile = deviceFile;
-
-        buttonInitialized = ArrayPool<bool>.Shared.Rent(256);
-        axisInitialized = ArrayPool<bool>.Shared.Rent(256);
-        buttons = ArrayPool<bool>.Shared.Rent(256);
-        axis = ArrayPool<short>.Shared.Rent(256);
-        buttonInitialized.AsSpan().Clear();
-        axisInitialized.AsSpan().Clear();
-        buttons.AsSpan().Clear();
-        axis.AsSpan().Clear();
     }
 
     public void Start()
@@ -63,97 +55,47 @@ public sealed class GameController : IDisposable
         {
             ObjectDisposedException.ThrowIf(disposed, this);
 
-            if (processingTask is not null)
+            if (processingThread is not null)
             {
                 return;
             }
 
-            var source = new CancellationTokenSource();
-            cts = source;
-            processingTask = Task.Run(() => ProcessAsync(source.Token), source.Token);
+            stopRequested = false;
+            processingThread = new Thread(ProcessThread)
+            {
+                IsBackground = true,
+                Name = "Game Controller"
+            };
+            processingThread.Start();
         }
     }
 
     public bool Stop()
     {
+        Thread? thread;
         lock (sync)
         {
-            return StopCore();
-        }
-    }
+            thread = processingThread;
+            if (thread is null)
+            {
+                return true;
+            }
 
-    private bool StopCore()
-    {
-        if ((cts is null) || (processingTask is null))
-        {
-            return true;
-        }
-
-        if (!cts.IsCancellationRequested)
-        {
-            cts.Cancel();
+            stopRequested = true;
+            Monitor.PulseAll(sync);
         }
 
-        bool stopped;
-        try
-        {
-            stopped = processingTask.Wait(StopWait);
-        }
-        catch (AggregateException)
-        {
-            // Faulted, so the task is no longer running
-            stopped = true;
-        }
-
-        if (!stopped)
-        {
-            return false;
-        }
-
-        cts.Dispose();
-        cts = null;
-        processingTask = null;
-
-        return true;
+        return (thread == Thread.CurrentThread) || thread.Join(StopWait);
     }
 
     public void Dispose()
     {
         lock (sync)
         {
-            if (disposed)
-            {
-                return;
-            }
-
             disposed = true;
-
-            if (!StopCore())
-            {
-                return;
-            }
-
-            if (buttonInitialized.Length > 0)
-            {
-                ArrayPool<bool>.Shared.Return(buttonInitialized);
-                buttonInitialized = [];
-            }
-            if (axisInitialized.Length > 0)
-            {
-                ArrayPool<bool>.Shared.Return(axisInitialized);
-                axisInitialized = [];
-            }
-            if (buttons.Length > 0)
-            {
-                ArrayPool<bool>.Shared.Return(buttons);
-                buttons = [];
-            }
-            if (axis.Length > 0)
-            {
-                ArrayPool<short>.Shared.Return(axis);
-                axis = [];
-            }
         }
+
+        Stop();
     }
 
     public bool GetButtonPressed(byte address) => Volatile.Read(ref buttons[address]);
@@ -179,84 +121,95 @@ public sealed class GameController : IDisposable
             {
                 Volatile.Write(ref axis[i], 0);
             }
+            axisRest.AsSpan().Clear();
             buttonInitialized.AsSpan().Clear();
             axisInitialized.AsSpan().Clear();
+        }
+        else
+        {
+            for (var i = 0; i < buttons.Length; i++)
+            {
+                if (buttons[i])
+                {
+                    Volatile.Write(ref buttons[i], false);
+                    ButtonChanged?.Invoke((byte)i, false);
+                }
+            }
+            for (var i = 0; i < axis.Length; i++)
+            {
+                if (axis[i] != axisRest[i])
+                {
+                    Volatile.Write(ref axis[i], axisRest[i]);
+                    AxisChanged?.Invoke((byte)i, axisRest[i]);
+                }
+            }
         }
 
         ConnectionChanged?.Invoke(value);
     }
 
-    private async Task ProcessAsync(CancellationToken token)
+    private void ProcessThread()
     {
-        while (!token.IsCancellationRequested)
+        try
         {
-#pragma warning disable CA1031
-            try
+            while (!stopRequested)
             {
-#pragma warning disable CA2007
-                await using var stream = await WaitForDeviceAsync(token).ConfigureAwait(false);
-#pragma warning restore CA2007
-                if (token.IsCancellationRequested || (stream is null))
-                {
-                    break;
-                }
-
-                // Connected
-                UpdateConnectionState(true);
-
-                await ProcessMessagesAsync(stream, token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch
-            {
-                // Disconnected
-                UpdateConnectionState(false);
+                ProcessDevice();
 
                 // Retry wait
-                try
+                lock (sync)
                 {
-                    await Task.Delay(ReconnectInterval, token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    break;
+                    if (!stopRequested)
+                    {
+                        Monitor.Wait(sync, ReconnectInterval);
+                    }
                 }
             }
-#pragma warning restore CA1031
         }
+        finally
+        {
+            lock (sync)
+            {
+                processingThread = null;
+            }
+        }
+    }
+
+    private void ProcessDevice()
+    {
+        using var stream = OpenDevice();
+        if (stream is null)
+        {
+            return;
+        }
+
+        // Connected
+        UpdateConnectionState(true);
+
+        ProcessMessages(stream);
 
         // Disconnected
         UpdateConnectionState(false);
     }
 
-    private async ValueTask<FileStream?> WaitForDeviceAsync(CancellationToken token)
+    private FileStream? OpenDevice()
     {
-        while (!token.IsCancellationRequested)
+        if (!File.Exists(deviceFile))
         {
-            if (File.Exists(deviceFile))
-            {
-#pragma warning disable CA1031
-                try
-                {
-                    return new FileStream(deviceFile, FileMode.Open, FileAccess.Read, FileShare.Read, 0, false);
-                }
-                catch
-                {
-                    // Ignore
-                }
-#pragma warning restore CA1031
-            }
-
-            await Task.Delay(ReconnectInterval, token).ConfigureAwait(false);
+            return null;
         }
 
-        return null;
+        try
+        {
+            return new FileStream(deviceFile, FileMode.Open, FileAccess.Read, FileShare.Read, 0, false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
-    private async ValueTask ProcessMessagesAsync(FileStream stream, CancellationToken token)
+    private void ProcessMessages(FileStream stream)
     {
         const int messageSize = 8;
         var message = ArrayPool<byte>.Shared.Rent(messageSize);
@@ -264,7 +217,7 @@ public sealed class GameController : IDisposable
         {
             var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
 
-            while (!token.IsCancellationRequested)
+            while (!stopRequested)
             {
                 var pollFd = new pollFd
                 {
@@ -287,20 +240,12 @@ public sealed class GameController : IDisposable
                         continue;
                     }
 
-                    throw new IOException($"Pool failed. error=[{error}]");
+                    return;
                 }
 
-                if ((pollFd.revents & POLLERR) != 0)
+                if ((pollFd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)
                 {
-                    throw new IOException("Pool device error.");
-                }
-                if ((pollFd.revents & POLLHUP) != 0)
-                {
-                    throw new IOException("Pool device disconnected.");
-                }
-                if ((pollFd.revents & POLLNVAL) != 0)
-                {
-                    throw new IOException("Pool invalid file descriptor.");
+                    return;
                 }
 
                 if ((pollFd.revents & POLLIN) == 0)
@@ -309,10 +254,9 @@ public sealed class GameController : IDisposable
                     continue;
                 }
 
-                var bytesRead = await stream.ReadAsync(message.AsMemory(0, messageSize), token).ConfigureAwait(false);
-                if (bytesRead < messageSize)
+                if (!TryReadMessage(stream, message.AsSpan(0, messageSize)))
                 {
-                    throw new IOException("Device disconnected or stream ended unexpectedly.");
+                    return;
                 }
 
                 var address = GetAddress(message);
@@ -327,6 +271,7 @@ public sealed class GameController : IDisposable
                     {
                         axisInitialized[address] = true;
                         axis[address] = GetAxisValue(message);
+                        axisRest[address] = axis[address];
                     }
                 }
                 else
@@ -359,6 +304,18 @@ public sealed class GameController : IDisposable
         finally
         {
             ArrayPool<byte>.Shared.Return(message);
+        }
+    }
+
+    private static bool TryReadMessage(FileStream stream, Span<byte> message)
+    {
+        try
+        {
+            return stream.Read(message) == message.Length;
+        }
+        catch (IOException)
+        {
+            return false;
         }
     }
 

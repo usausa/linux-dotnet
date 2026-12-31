@@ -9,8 +9,12 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.Disk</PackageId>
     <Title>LinuxDotNet.Disk</Title>
-    <Description>LinuxDotNet.Disk.</Description>
+    <Description>Disk information and SMART library for Linux.</Description>
     <PackageTags>linux system smart</PackageTags>
   </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="LinuxDotNet.Disk.Tests" />
+  </ItemGroup>
 
 </Project>

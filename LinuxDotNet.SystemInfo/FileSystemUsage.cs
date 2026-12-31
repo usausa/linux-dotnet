@@ -52,7 +52,7 @@ public sealed class FileSystemUsage : IDisposable
         ObjectDisposedException.ThrowIf(disposed, this);
 
         var buf = default(statfs);
-        if (statfs64(Path, ref buf) != 0)
+        if (statfs_path(Path, ref buf) != 0)
         {
             return false;
         }

@@ -28,10 +28,6 @@ internal static partial class NativeMethods
 
     public const int HTTP_CONTINUE = 100;
 
-    public const int HTTP_ENCRYPTION_IF_REQUESTED = 0;
-    public const int HTTP_ENCRYPTION_NEVER = 1;
-    public const int HTTP_ENCRYPTION_REQUIRED = 2;
-
     //------------------------------------------------------------------------
     // Enum
     //------------------------------------------------------------------------
@@ -156,6 +152,15 @@ internal static partial class NativeMethods
     public static partial IntPtr cupsLastErrorString();
 
     [LibraryImport(LibCups)]
+    public static partial IntPtr cupsServer();
+
+    [LibraryImport(LibCups)]
+    public static partial int cupsEncryption();
+
+    [LibraryImport(LibCups)]
+    public static partial int ippPort();
+
+    [LibraryImport(LibCups)]
     public static partial IntPtr cupsGetDefault();
 
     [LibraryImport(LibCups)]
@@ -172,9 +177,9 @@ internal static partial class NativeMethods
         int num_options,
         IntPtr options);
 
-    [LibraryImport(LibCups, StringMarshalling = StringMarshalling.Utf8)]
+    [LibraryImport(LibCups)]
     public static partial IntPtr httpConnectEncrypt(
-        string host,
+        IntPtr host,
         int port,
         int encryption);
 
@@ -217,7 +222,7 @@ internal static partial class NativeMethods
     public static partial int cupsWriteRequestData(
         IntPtr http,
         byte[] buffer,
-        int length);
+        nuint length);
 
     [LibraryImport(LibCups, StringMarshalling = StringMarshalling.Utf8)]
     public static partial int cupsFinishDocument(
@@ -227,7 +232,7 @@ internal static partial class NativeMethods
     [LibraryImport(LibCups, StringMarshalling = StringMarshalling.Utf8)]
     public static partial int cupsGetJobs(
         ref IntPtr jobs,
-        string name,
+        string? name,
         int myjobs,
         int whichjobs);
 

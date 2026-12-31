@@ -95,7 +95,7 @@ public sealed class ProcessSummary : IDisposable
         var count = 0;
         while (true)
         {
-            var entry = readdir64(directory);
+            var entry = readdir(directory);
             if (entry is null)
             {
                 return Marshal.GetLastPInvokeError() == 0 ? count : -1;

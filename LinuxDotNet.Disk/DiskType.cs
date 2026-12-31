@@ -3,14 +3,14 @@ namespace LinuxDotNet.Disk;
 public enum DiskType
 {
     Unknown = 0,
-    // Major 8: SCSI subsystem (includes SATA, SAS, USB storage via sd* driver)
+    // sd*: SCSI subsystem (includes SATA, SAS, USB storage)
     Scsi,
-    // Major 3, 22: Legacy IDE block devices
+    // hd*: Legacy IDE block devices
     Ide,
-    // Major 259: NVMe block devices
+    // nvme*: NVMe block devices
     Nvme,
-    // Major 179: MMC/SD card block devices
+    // mmcblk*: MMC/SD card block devices
     Mmc,
-    // Major 252: Virtual I/O block devices (virtual machines)
+    // vd*, xvd*: Virtual I/O block devices (virtual machines)
     Virtual
 }

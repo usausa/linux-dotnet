@@ -1,9 +1,10 @@
 namespace LinuxDotNet.InputEvent;
 
-using System.Buffers;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
+
+using Microsoft.Win32.SafeHandles;
 
 using static LinuxDotNet.InputEvent.NativeMethods;
 
@@ -11,11 +12,9 @@ public sealed unsafe class EventDevice : IDisposable
 {
     private static readonly int BufferSize = sizeof(input_event);
 
+    private readonly Lock sync = new();
+
     private readonly string path;
-
-    private byte[] buffer;
-
-    private bool grabbed;
 
     private FileStream? stream;
 
@@ -24,161 +23,178 @@ public sealed unsafe class EventDevice : IDisposable
     public EventDevice(string path)
     {
         this.path = path;
-        buffer = ArrayPool<byte>.Shared.Rent(BufferSize);
     }
 
     public void Dispose()
     {
         Close();
-        if (buffer.Length > 0)
-        {
-            ArrayPool<byte>.Shared.Return(buffer);
-            buffer = [];
-        }
     }
 
     public string? GetDeviceName()
     {
-        if (stream is null)
+        lock (sync)
         {
+            if (stream is null)
+            {
+                return null;
+            }
+
+            var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
+            Span<byte> buff = stackalloc byte[256];
+            fixed (byte* ptr = buff)
+            {
+                var result = ioctl(fd, EVIOCGNAME, ptr);
+                if (result >= 0)
+                {
+                    return Encoding.UTF8.GetString(buff[..result]).TrimEnd('\0');
+                }
+            }
+
             return null;
         }
-
-        var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
-        Span<byte> buff = stackalloc byte[256];
-        fixed (byte* ptr = buff)
-        {
-            var result = ioctl(fd, EVIOCGNAME, ptr);
-            if (result >= 0)
-            {
-                return Encoding.UTF8.GetString(buff[..result]).TrimEnd('\0');
-            }
-        }
-
-        return null;
     }
 
     public bool Open(bool grab = false)
     {
-        if (stream is not null)
+        lock (sync)
         {
-            return false;
-        }
-
-        stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, false);
-
-        if (grab)
-        {
-            var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
-            var result = ioctl(fd, EVIOCGRAB, 1);
-            if (result < 0)
+            if (stream is not null)
             {
-                var error = Marshal.GetLastPInvokeError();
-                stream.Dispose();
-                stream = null;
-                throw new IOException($"Grab failed. error=[{error}]");
+                return false;
             }
 
-            grabbed = true;
-        }
+            stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 0, false);
 
-        return true;
+            if (grab)
+            {
+                var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
+                var result = ioctl(fd, EVIOCGRAB, 1);
+                if (result < 0)
+                {
+                    var error = Marshal.GetLastPInvokeError();
+                    stream.Dispose();
+                    stream = null;
+                    throw new IOException($"Grab failed. error=[{error}]");
+                }
+            }
+
+            return true;
+        }
     }
 
     public void Close()
     {
-        if (stream is null)
+        lock (sync)
         {
-            return;
-        }
+            if (stream is null)
+            {
+                return;
+            }
 
-        if (grabbed)
-        {
             var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
-            _ = ioctl(fd, EVIOCGRAB, 0);
-            grabbed = false;
-        }
+            _ = ioctl(fd, EVIOCREVOKE, 0);
 
-        stream.Dispose();
-        stream = null;
+            stream.Dispose();
+            stream = null;
+        }
     }
 
     public bool Read(out EventResult result, int timeout = -1)
     {
-        if (stream is null)
-        {
-            result = default;
-            return false;
-        }
+        result = default;
 
-        var fd = (int)stream.SafeFileHandle.DangerousGetHandle();
-
-        var pollFd = new pollFd
+        FileStream current;
+        SafeFileHandle handle;
+        var referenced = false;
+        lock (sync)
         {
-            fd = fd,
-            events = POLLIN,
-            revents = 0
-        };
-
-        var pollResult = poll(ref pollFd, 1, timeout);
-        if (pollResult == 0)
-        {
-            // Timeout
-            result = default;
-            return false;
-        }
-
-        if (pollResult < 0)
-        {
-            var error = Marshal.GetLastPInvokeError();
-            if (error == EINTR)
+            if (stream is null)
             {
-                // Interrupted
-                result = default;
                 return false;
             }
 
-            throw new IOException($"Pool failed. error=[{error}]");
+            current = stream;
+            handle = current.SafeFileHandle;
+            handle.DangerousAddRef(ref referenced);
         }
 
-        if ((pollFd.revents & POLLERR) != 0)
+        try
         {
-            throw new IOException("Pool device error.");
-        }
-        if ((pollFd.revents & POLLHUP) != 0)
-        {
-            throw new IOException("Pool device disconnected.");
-        }
-        if ((pollFd.revents & POLLNVAL) != 0)
-        {
-            throw new IOException("Pool invalid file descriptor.");
-        }
+            var fd = (int)handle.DangerousGetHandle();
 
-        if ((pollFd.revents & POLLIN) == 0)
-        {
-            // No data
-            result = default;
-            return false;
-        }
-
-        var bytesRead = stream.Read(buffer, 0, BufferSize);
-        if (bytesRead < BufferSize)
-        {
-            throw new IOException("Device disconnected or stream ended unexpectedly.");
-        }
-
-        fixed (byte* ptr = buffer)
-        {
-            var ie = (input_event*)ptr;
-            result = new EventResult
+            var pollFd = new pollFd
             {
-                Timestamp = new TimeSpan((ie->tv_sec * 10000000) + (ie->tv_usec * 10)),
-                Type = (EventType)ie->type,
-                Code = ie->code,
-                Value = ie->value
+                fd = fd,
+                events = POLLIN,
+                revents = 0
             };
-        }
 
-        return true;
+            var pollResult = poll(ref pollFd, 1, timeout);
+            var error = Marshal.GetLastPInvokeError();
+
+            lock (sync)
+            {
+                if (stream != current)
+                {
+                    return false;
+                }
+
+                if (pollResult == 0)
+                {
+                    // Timeout
+                    return false;
+                }
+
+                if (pollResult < 0)
+                {
+                    if (error == EINTR)
+                    {
+                        // Interrupted
+                        return false;
+                    }
+
+                    throw new IOException($"Poll failed. error=[{error}]");
+                }
+
+                if ((pollFd.revents & (POLLERR | POLLHUP | POLLNVAL)) != 0)
+                {
+                    throw new IOException($"Poll device error. revents=[{pollFd.revents}]");
+                }
+
+                if ((pollFd.revents & POLLIN) == 0)
+                {
+                    // No data
+                    return false;
+                }
+
+                Span<byte> buffer = stackalloc byte[BufferSize];
+                var bytesRead = current.Read(buffer);
+                if (bytesRead < BufferSize)
+                {
+                    throw new IOException("Device disconnected or stream ended unexpectedly.");
+                }
+
+                fixed (byte* ptr = buffer)
+                {
+                    var ie = (input_event*)ptr;
+                    result = new EventResult
+                    {
+                        Timestamp = new TimeSpan((ie->tv_sec * 10000000) + (ie->tv_usec * 10)),
+                        Type = (EventType)ie->type,
+                        Code = ie->code,
+                        Value = ie->value
+                    };
+                }
+
+                return true;
+            }
+        }
+        finally
+        {
+            if (referenced)
+            {
+                handle.DangerousRelease();
+            }
+        }
     }
 }

@@ -17,7 +17,7 @@ public static class CommandBuilderExtensions
 //--------------------------------------------------------------------------------
 // Smart
 //--------------------------------------------------------------------------------
-[Command("smart", "Get sart")]
+[Command("smart", "Get SMART")]
 public sealed class SmartCommand : ICommandHandler
 {
     public ValueTask ExecuteAsync(CommandContext context)
@@ -25,8 +25,11 @@ public sealed class SmartCommand : ICommandHandler
         var disks = DiskInfo.GetInformation();
         foreach (var disk in disks)
         {
-            PrintDiskInfo(disk);
-            Console.WriteLine();
+            using (disk)
+            {
+                PrintDiskInfo(disk);
+                Console.WriteLine();
+            }
         }
 
         return ValueTask.CompletedTask;

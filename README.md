@@ -9,6 +9,8 @@
 |LinuxDotNet.SystemInfo|[![NuGet](https://img.shields.io/nuget/v/LinuxDotNet.SystemInfo.svg)](https://www.nuget.org/packages/LinuxDotNet.SystemInfo)|
 |LinuxDotNet.Video4Linux2|[![NuGet](https://img.shields.io/nuget/v/LinuxDotNet.Video4Linux2.svg)](https://www.nuget.org/packages/LinuxDotNet.Video4Linux2)|
 
+A 64-bit OS is required.
+
 ![Video2](https://github.com/usausa/linux-dotnet/blob/main/Document/video2.png)
 
 # 🖨️LinuxDotNet.Cups
@@ -71,33 +73,36 @@ SMART information.
 var disks = DiskInfo.GetInformation();
 foreach (var disk in disks)
 {
-    Console.WriteLine($"Disk #{disk.Index}: {disk.DeviceName}");
-    Console.WriteLine($"  Model:          {disk.Model}");
-    Console.WriteLine($"  Serial:         {disk.SerialNumber}");
-    Console.WriteLine($"  Firmware:       {disk.FirmwareRevision}");
-    Console.WriteLine($"  DiskType:       {disk.DiskType}");
-    Console.WriteLine($"  SmartType:      {disk.SmartType}");
-    Console.WriteLine($"  Size:           {FormatSize(disk.Size)}");
-    Console.WriteLine($"  Removable:      {disk.Removable}");
-
-    var partitions = disk.GetPartitions().ToList();
-    if (partitions.Count > 0)
+    using (disk)
     {
-        Console.WriteLine("  Partitions:");
-        foreach (var partition in partitions)
+        Console.WriteLine($"Disk #{disk.Index}: {disk.DeviceName}");
+        Console.WriteLine($"  Model:          {disk.Model}");
+        Console.WriteLine($"  Serial:         {disk.SerialNumber}");
+        Console.WriteLine($"  Firmware:       {disk.FirmwareRevision}");
+        Console.WriteLine($"  DiskType:       {disk.DiskType}");
+        Console.WriteLine($"  SmartType:      {disk.SmartType}");
+        Console.WriteLine($"  Size:           {FormatSize(disk.Size)}");
+        Console.WriteLine($"  Removable:      {disk.Removable}");
+
+        var partitions = disk.GetPartitions().ToList();
+        if (partitions.Count > 0)
         {
-            var mountInfo = !String.IsNullOrEmpty(partition.MountPoint) ? $" -> {partition.MountPoint} ({partition.FileSystem})" : string.Empty;
-            Console.WriteLine($"    {partition.Name}: {FormatSize(partition.Size)}{mountInfo}");
+            Console.WriteLine("  Partitions:");
+            foreach (var partition in partitions)
+            {
+                var mountInfo = !String.IsNullOrEmpty(partition.MountPoint) ? $" -> {partition.MountPoint} ({partition.FileSystem})" : string.Empty;
+                Console.WriteLine($"    {partition.Name}: {FormatSize(partition.Size)}{mountInfo}");
+            }
         }
-    }
 
-    if (disk.SmartType == SmartType.Nvme)
-    {
-        PrintNvmeSmart((ISmartNvme)disk.Smart);
-    }
-    else if (disk.SmartType == SmartType.Generic)
-    {
-        PrintGenericSmart((ISmartGeneric)disk.Smart);
+        if (disk.SmartType == SmartType.Nvme)
+        {
+            PrintNvmeSmart((ISmartNvme)disk.Smart);
+        }
+        else if (disk.SmartType == SmartType.Generic)
+        {
+            PrintGenericSmart((ISmartGeneric)disk.Smart);
+        }
     }
 }
 
@@ -231,16 +236,16 @@ Console.WriteLine($"Stepping:       {hw.CpuStepping}");
 Console.WriteLine($"Logical:        {hw.LogicalCpu}");
 Console.WriteLine($"Physical:       {hw.PhysicalCpu}");
 Console.WriteLine($"CoresPerSocket: {hw.CoresPerSocket}");
-Console.WriteLine($"FrequencyMax:   {hw.CpuFrequencyMax / 1_000_000.0:F0} MHz");
+Console.WriteLine($"FrequencyMax:   {hw.CpuFrequencyMax / 1000.0:F0} MHz");
 
 Console.WriteLine("[Cache]");
-Console.WriteLine($"L1D:            {hw.L1DCacheSize / 1024} KB");
-Console.WriteLine($"L1I:            {hw.L1ICacheSize / 1024} KB");
-Console.WriteLine($"L2:             {hw.L2CacheSize / 1024} KB");
-Console.WriteLine($"L3:             {hw.L3CacheSize / 1024} KB");
+Console.WriteLine($"L1D:            {hw.L1DCacheSize} KB");
+Console.WriteLine($"L1I:            {hw.L1ICacheSize} KB");
+Console.WriteLine($"L2:             {hw.L2CacheSize} KB");
+Console.WriteLine($"L3:             {hw.L3CacheSize} KB");
 
 Console.WriteLine("[Memory]");
-Console.WriteLine($"MemoryTotal:    {hw.MemoryTotal / 1024 / 1024} MB");
+Console.WriteLine($"MemoryTotal:    {hw.MemoryTotal / 1024} MB");
 ```
 
 ### Kernel
@@ -328,7 +333,7 @@ var partitions = PlatformProvider.GetPartitions();
 foreach (var partition in partitions)
 {
     Console.WriteLine($"Name:          {partition.Name}");
-    Console.WriteLine($"DeviceClass:   {partition.DeviceClass} ({(int)partition.DeviceClass})");
+    Console.WriteLine($"DeviceClass:   {partition.DeviceClass}");
     Console.WriteLine($"No:            {partition.No}");
     Console.WriteLine($"Blocks:        {partition.Blocks}");
 
@@ -460,7 +465,7 @@ static string TruncateName(string name, int maxLength) => name.Length <= maxLeng
 using var fd = PlatformProvider.GetFileHandleStat();
 
 Console.WriteLine($"Allocated: {fd.Allocated}");
-Console.WriteLine($"Used:      {fd.Used}");
+Console.WriteLine($"Free:      {fd.Free}");
 Console.WriteLine($"Max:       {fd.Max}");
 ```
 
@@ -480,7 +485,7 @@ if (cpu.Powers.Count > 0)
     Console.WriteLine("Power");
     foreach (var power in cpu.Powers)
     {
-        Console.WriteLine($"{power.Name}: {power.Energy / 1000.0}");
+        Console.WriteLine($"{power.Name}: {power.Energy / 1_000_000.0:F2} J");
     }
 }
 ```
@@ -509,8 +514,11 @@ if (battery.Supported)
     Console.WriteLine($"Status:     {battery.Status}");
     Console.WriteLine($"Voltage:    {battery.Voltage / 1000.0:F2}");
     Console.WriteLine($"Current:    {battery.Current / 1000.0:F2}");
+    Console.WriteLine($"Power:      {battery.Power / 1000.0:F2}");
     Console.WriteLine($"Charge:     {battery.Charge / 1000.0:F2}");
     Console.WriteLine($"ChargeFull: {battery.ChargeFull / 1000.0:F2}");
+    Console.WriteLine($"Energy:     {battery.Energy / 1000.0:F2}");
+    Console.WriteLine($"EnergyFull: {battery.EnergyFull / 1000.0:F2}");
 }
 else
 {
@@ -574,6 +582,7 @@ foreach (var device in VideoInfo.GetAllVideo())
 {
     Console.WriteLine($"Device: {device.Device}");
     Console.WriteLine($"Available: {device.IsAvailable}");
+    Console.WriteLine($"LastError: {device.LastError}");
     Console.WriteLine($"Name: {device.Name}");
     Console.WriteLine($"Driver: {device.Driver}");
     Console.WriteLine($"Bus: {device.BusInfo}");
@@ -614,6 +623,7 @@ using var capture = new VideoCapture(device);
 var ret = capture.Open(width, height);
 if (!ret)
 {
+    Console.WriteLine($"Open failed. error=[{capture.LastError}]");
     return;
 }
 
@@ -630,13 +640,13 @@ if (!capture.Snapshot(writer))
 
 // Convert to RGBA
 var buffer = new byte[width * height * 4];
-ImageHelper.ConvertYUYV2RGBA(writer.WrittenSpan, buffer);
+ImageHelper.ConvertYUYV2RGBA(writer.WrittenSpan, buffer, width, height, capture.BytesPerLine);
 
 // Save
 var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque);
 using var image = SKImage.FromPixelCopy(info, buffer, width * 4);
 using var data = image.Encode(SKEncodedImageFormat.Jpeg, 90);
-using var stream = File.OpenWrite(output);
+using var stream = File.Create(output);
 data.SaveTo(stream);
 ```
 
@@ -668,7 +678,7 @@ capture.CaptureFailed += error =>
 };
 ```
 
-`CaptureFailed` is raised on the capture thread. Call `StopCapture` or `Close` after it.
+`CaptureFailed` is raised on the capture thread, and the capture ends after it.
 
 ### Capture MJPEG
 

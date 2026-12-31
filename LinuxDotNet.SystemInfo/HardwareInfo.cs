@@ -164,7 +164,7 @@ public sealed class HardwareInfo
         if (FileHelper.TryReadText("/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq", out var value) &&
             UInt64.TryParse(value.AsSpan().Trim(), CultureInfo.InvariantCulture, out var khz))
         {
-            return khz * 1000;
+            return khz;
         }
 
         return 0;
@@ -194,18 +194,18 @@ public sealed class HardwareInfo
                     var type = FileHelper.ReadTrimmedText(Path.Combine(indexDir, "type"));
                     if (type.Contains("Data", StringComparison.OrdinalIgnoreCase))
                     {
-                        L1DCacheSize = sizeKb * 1024;
+                        L1DCacheSize = sizeKb;
                     }
                     else if (type.Contains("Instruction", StringComparison.OrdinalIgnoreCase))
                     {
-                        L1ICacheSize = sizeKb * 1024;
+                        L1ICacheSize = sizeKb;
                     }
                     break;
                 case 2:
-                    L2CacheSize = sizeKb * 1024;
+                    L2CacheSize = sizeKb;
                     break;
                 case 3:
-                    L3CacheSize = sizeKb * 1024;
+                    L3CacheSize = sizeKb;
                     break;
             }
         }
@@ -248,7 +248,7 @@ public sealed class HardwareInfo
             var span = line.AsSpan();
             if (span.StartsWith("MemTotal:"))
             {
-                return ExtractUInt64(span) * 1024;
+                return ExtractUInt64(span);
             }
         }
 

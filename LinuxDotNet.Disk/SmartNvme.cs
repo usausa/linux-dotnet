@@ -55,7 +55,7 @@ internal sealed class SmartNvme : ISmartNvme, IDisposable
 
     public SmartNvme(string devicePath)
     {
-        var fd = open(devicePath, O_RDONLY);
+        var fd = open(devicePath, O_RDONLY | O_CLOEXEC);
         openError = fd < 0 ? Marshal.GetLastPInvokeError() : 0;
         handle = new SafeFileDescriptor(fd);
     }

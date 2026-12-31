@@ -114,16 +114,16 @@ public sealed class HardwareCommand : ICommandHandler
         Console.WriteLine($"Logical:        {hw.LogicalCpu}");
         Console.WriteLine($"Physical:       {hw.PhysicalCpu}");
         Console.WriteLine($"CoresPerSocket: {hw.CoresPerSocket}");
-        Console.WriteLine($"FrequencyMax:   {hw.CpuFrequencyMax / 1_000_000.0:F0} MHz");
+        Console.WriteLine($"FrequencyMax:   {hw.CpuFrequencyMax / 1000.0:F0} MHz");
 
         Console.WriteLine("[Cache]");
-        Console.WriteLine($"L1D:            {DisplayFormatter.FormatBytes(hw.L1DCacheSize)}");
-        Console.WriteLine($"L1I:            {DisplayFormatter.FormatBytes(hw.L1ICacheSize)}");
-        Console.WriteLine($"L2:             {DisplayFormatter.FormatBytes(hw.L2CacheSize)}");
-        Console.WriteLine($"L3:             {DisplayFormatter.FormatBytes(hw.L3CacheSize)}");
+        Console.WriteLine($"L1D:            {DisplayFormatter.FormatBytes(hw.L1DCacheSize * 1024L)}");
+        Console.WriteLine($"L1I:            {DisplayFormatter.FormatBytes(hw.L1ICacheSize * 1024L)}");
+        Console.WriteLine($"L2:             {DisplayFormatter.FormatBytes(hw.L2CacheSize * 1024L)}");
+        Console.WriteLine($"L3:             {DisplayFormatter.FormatBytes(hw.L3CacheSize * 1024L)}");
 
         Console.WriteLine("[Memory]");
-        Console.WriteLine($"MemoryTotal:    {DisplayFormatter.FormatBytes(hw.MemoryTotal)}");
+        Console.WriteLine($"MemoryTotal:    {DisplayFormatter.FormatBytes(hw.MemoryTotal * 1024L)}");
         Console.WriteLine($"PageSize:       {hw.PageSize} bytes");
 
         return ValueTask.CompletedTask;
@@ -192,23 +192,23 @@ public sealed class StatCommand : ICommandHandler
         while (!cts.Token.IsCancellationRequested)
         {
             var previousValues = stat.CpuCores
-                .Select(static x => (Idle: CalcCpuIdle(x), Total: CalcCpuTotal(x)))
-                .ToList();
+                .ToDictionary(static x => x.Name, static x => (Idle: CalcCpuIdle(x), Total: CalcCpuTotal(x)));
 
             await Task.Delay(1000, cts.Token);
 
             stat.Update();
 
             Console.Clear();
-            for (var j = 0; j < stat.CpuCores.Count; j++)
+            foreach (var core in stat.CpuCores)
             {
-                var core = stat.CpuCores[j];
-                var idle = CalcCpuIdle(core);
-                var total = CalcCpuTotal(core);
+                if (!previousValues.TryGetValue(core.Name, out var previous))
+                {
+                    continue;
+                }
 
-                var idleDiff = idle - previousValues[j].Idle;
-                var totalDiff = total - previousValues[j].Total;
-                var usage = totalDiff > 0 ? (int)Math.Ceiling((double)(totalDiff - idleDiff) / totalDiff * 100d) : 0;
+                var idleDiff = CalcDifference(CalcCpuIdle(core), previous.Idle);
+                var totalDiff = CalcDifference(CalcCpuTotal(core), previous.Total);
+                var usage = totalDiff > idleDiff ? (int)Math.Ceiling((double)(totalDiff - idleDiff) / totalDiff * 100d) : 0;
 
                 Console.WriteLine($"{core.Name}: {DisplayFormatter.MakeBar(usage, 100)} {usage,3}%");
             }
@@ -239,6 +239,9 @@ public sealed class StatCommand : ICommandHandler
 
         static ulong CalcCpuTotal(CpuStat cpu) =>
             cpu.User + cpu.Nice + cpu.System + cpu.Irq + cpu.SoftIrq + cpu.Steal + cpu.Idle + cpu.IoWait;
+
+        static ulong CalcDifference(ulong current, ulong previous) =>
+            current > previous ? current - previous : 0;
     }
 }
 
@@ -343,7 +346,7 @@ public sealed class PartitionCommand : ICommandHandler
         foreach (var partition in partitions)
         {
             Console.WriteLine($"Name:          {partition.Name}");
-            Console.WriteLine($"DeviceClass:   {partition.DeviceClass} ({(int)partition.DeviceClass})");
+            Console.WriteLine($"DeviceClass:   {partition.DeviceClass}");
             Console.WriteLine($"No:            {partition.No}");
             Console.WriteLine($"Blocks:        {partition.Blocks}");
 
@@ -414,8 +417,7 @@ public sealed class DiskCommand : ICommandHandler
         {
             var previousUpdateAt = disk.UpdateAt;
             var previousValues = disk.Devices
-                .Select(x => new { x.ReadCompleted, x.WriteCompleted, x.ReadSectors, x.WriteSectors })
-                .ToList();
+                .ToDictionary(static x => x.Name, static x => (x.ReadCompleted, x.WriteCompleted, x.ReadSectors, x.WriteSectors));
 
             await Task.Delay(1000, cts.Token);
 
@@ -424,19 +426,26 @@ public sealed class DiskCommand : ICommandHandler
             var timespan = (disk.UpdateAt - previousUpdateAt).TotalSeconds;
 
             Console.Clear();
-            for (var j = 0; j < disk.Devices.Count; j++)
+            foreach (var device in disk.Devices)
             {
-                var device = disk.Devices[j];
-                var readPerSec = timespan > 0 ? (device.ReadCompleted - previousValues[j].ReadCompleted) / timespan : 0;
-                var writePerSec = timespan > 0 ? (device.WriteCompleted - previousValues[j].WriteCompleted) / timespan : 0;
-                var readBytesPerSec = timespan > 0 ? (device.ReadSectors - previousValues[j].ReadSectors) * 512.0 / timespan : 0;
-                var writeBytesPerSec = timespan > 0 ? (device.WriteSectors - previousValues[j].WriteSectors) * 512.0 / timespan : 0;
+                if (!previousValues.TryGetValue(device.Name, out var previous))
+                {
+                    continue;
+                }
+
+                var readPerSec = CalcPerSecond(device.ReadCompleted, previous.ReadCompleted, timespan);
+                var writePerSec = CalcPerSecond(device.WriteCompleted, previous.WriteCompleted, timespan);
+                var readBytesPerSec = CalcPerSecond(device.ReadSectors, previous.ReadSectors, timespan) * 512;
+                var writeBytesPerSec = CalcPerSecond(device.WriteSectors, previous.WriteSectors, timespan) * 512;
 
                 Console.WriteLine($"[{device.Name}]");
-                Console.WriteLine($"  Read:  {readPerSec,6:F0} IOPS  {DisplayFormatter.FormatBytes((ulong)Math.Max(0.0, readBytesPerSec))}/s");
-                Console.WriteLine($"  Write: {writePerSec,6:F0} IOPS  {DisplayFormatter.FormatBytes((ulong)Math.Max(0.0, writeBytesPerSec))}/s");
+                Console.WriteLine($"  Read:  {readPerSec,6:F0} IOPS  {DisplayFormatter.FormatBytes((ulong)readBytesPerSec)}/s");
+                Console.WriteLine($"  Write: {writePerSec,6:F0} IOPS  {DisplayFormatter.FormatBytes((ulong)writeBytesPerSec)}/s");
             }
         }
+
+        static double CalcPerSecond(ulong current, ulong previous, double seconds) =>
+            (seconds > 0) && (current > previous) ? (current - previous) / seconds : 0;
     }
 }
 
@@ -651,7 +660,7 @@ public sealed class FdCommand : ICommandHandler
         using var fd = PlatformProvider.GetFileHandleStat();
 
         Console.WriteLine($"Allocated: {fd.Allocated}");
-        Console.WriteLine($"Used:      {fd.Used}");
+        Console.WriteLine($"Free:      {fd.Free}");
         Console.WriteLine($"Max:       {fd.Max}");
 
         return ValueTask.CompletedTask;
@@ -668,7 +677,7 @@ public sealed class CpuCommand : ICommandHandler
     {
         using var cpu = PlatformProvider.GetCpuDevice();
         var hw = PlatformProvider.GetHardware();
-        var maxFreqKHz = hw.CpuFrequencyMax / 1000;
+        var maxFreqKHz = hw.CpuFrequencyMax;
         if ((maxFreqKHz == 0) && (cpu.Cores.Count > 0))
         {
             maxFreqKHz = cpu.Cores.Max(c => c.Frequency);
@@ -722,12 +731,15 @@ public sealed class BatteryCommand : ICommandHandler
 
         if (battery.Supported)
         {
-            Console.WriteLine($"Capacity:   {battery.Capacity}% {DisplayFormatter.MakeBar(battery.Capacity, 100)}");
+            Console.WriteLine($"Capacity:   {FormatValue(battery.Capacity, "%")} {DisplayFormatter.MakeBar(battery.Capacity ?? 0, 100)}");
             Console.WriteLine($"Status:     {battery.Status}");
-            Console.WriteLine($"Voltage:    {battery.Voltage / 1000.0:F0} mV");
-            Console.WriteLine($"Current:    {battery.Current / 1000.0:F0} mA");
-            Console.WriteLine($"Charge:     {battery.Charge / 1000.0:F0} mAh");
-            Console.WriteLine($"ChargeFull: {battery.ChargeFull / 1000.0:F0} mAh");
+            Console.WriteLine($"Voltage:    {FormatValue(battery.Voltage / 1000.0, " mV")}");
+            Console.WriteLine($"Current:    {FormatValue(battery.Current / 1000.0, " mA")}");
+            Console.WriteLine($"Power:      {FormatValue(battery.Power / 1000.0, " mW")}");
+            Console.WriteLine($"Charge:     {FormatValue(battery.Charge / 1000.0, " mAh")}");
+            Console.WriteLine($"ChargeFull: {FormatValue(battery.ChargeFull / 1000.0, " mAh")}");
+            Console.WriteLine($"Energy:     {FormatValue(battery.Energy / 1000.0, " mWh")}");
+            Console.WriteLine($"EnergyFull: {FormatValue(battery.EnergyFull / 1000.0, " mWh")}");
         }
         else
         {
@@ -735,6 +747,9 @@ public sealed class BatteryCommand : ICommandHandler
         }
 
         return ValueTask.CompletedTask;
+
+        static string FormatValue(double? value, string unit) =>
+            value is null ? "-" : $"{value:F0}{unit}";
     }
 }
 

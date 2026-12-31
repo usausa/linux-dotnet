@@ -1,6 +1,7 @@
 namespace LinuxDotNet.Video4Linux2;
 
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 
 using static LinuxDotNet.Video4Linux2.NativeMethods;
@@ -118,6 +119,8 @@ public sealed class VideoInfo
 
     public bool IsAvailable { get; }
 
+    public int LastError { get; }
+
     public uint RawCapabilities { get; }
 
     public IReadOnlyList<VideoFormat> SupportedFormats { get; }
@@ -134,13 +137,14 @@ public sealed class VideoInfo
 
     public string ByPath { get; }
 
-    internal VideoInfo(string device, string name, string driver, string busInfo, bool isAvailable, uint capabilities, IReadOnlyList<VideoFormat> supportedFormats, IReadOnlyList<VideoControl> controls)
+    internal VideoInfo(string device, string name, string driver, string busInfo, bool isAvailable, int lastError, uint capabilities, IReadOnlyList<VideoFormat> supportedFormats, IReadOnlyList<VideoControl> controls)
     {
         Device = device;
         Name = name;
         Driver = driver;
         BusInfo = busInfo;
         IsAvailable = isAvailable;
+        LastError = lastError;
         RawCapabilities = capabilities;
         SupportedFormats = supportedFormats;
         Controls = controls;
@@ -153,35 +157,55 @@ public sealed class VideoInfo
 
     public override string ToString() => $"{Name} ({Device})";
 
-#if NET11_0_OR_GREATER
     public static VideoInfo GetVideoInfo(string path)
-#else
-    public static unsafe VideoInfo GetVideoInfo(string path)
-#endif
     {
-        var fd = open(path, O_RDWR);
+        var fd = open(path, O_RDWR | O_CLOEXEC);
         if (fd < 0)
         {
-            throw new FileNotFoundException($"Failed to open device. path=[{path}]");
+            throw CreateOpenException(path, Marshal.GetLastPInvokeError());
         }
 
+        return ReadVideoInfo(path, fd);
+    }
+
+    private static Exception CreateOpenException(string path, int error)
+    {
+        var message = $"Failed to open device. path=[{path}], error=[{error}]";
+        if (IsNotFound(error))
+        {
+            return new FileNotFoundException(message, path);
+        }
+
+        return error is EPERM or EACCES ? new UnauthorizedAccessException(message) : new IOException(message, error);
+    }
+
+    private static bool IsNotFound(int error) => error is ENOENT or ENODEV or ENXIO;
+
+#if NET11_0_OR_GREATER
+    private static VideoInfo ReadVideoInfo(string path, int fd)
+#else
+    private static unsafe VideoInfo ReadVideoInfo(string path, int fd)
+#endif
+    {
         try
         {
             v4l2_capability capability;
 
             if (ioctl(fd, VIDIOC_QUERYCAP, (IntPtr)(&capability)) < 0)
             {
-                return new VideoInfo(path, "Unknown", string.Empty, string.Empty, false, 0, [], []);
+                return new VideoInfo(path, "Unknown", string.Empty, string.Empty, false, Marshal.GetLastPInvokeError(), 0, [], []);
             }
 
-            var isVideoCapture = (capability.capabilities & V4L2_CAP_VIDEO_CAPTURE) != 0;
+            var capabilities = (capability.capabilities & V4L2_CAP_DEVICE_CAPS) != 0 ? capability.device_caps : capability.capabilities;
+            var isVideoCapture = (capabilities & V4L2_CAP_VIDEO_CAPTURE) != 0;
             return new VideoInfo(
                 path,
                 Encoding.ASCII.GetString(capability.card, v4l2_capability.CardSize).TrimEnd('\0'),
                 Encoding.ASCII.GetString(capability.driver, v4l2_capability.DriverSize).TrimEnd('\0'),
                 Encoding.ASCII.GetString(capability.bus_info, v4l2_capability.BusInfoSize).TrimEnd('\0'),
                 isVideoCapture,
-                capability.capabilities,
+                0,
+                capabilities,
                 GetSupportedFormats(fd),
                 isVideoCapture ? VideoControl.Query(fd) : []);
         }
@@ -200,17 +224,31 @@ public sealed class VideoInfo
 
         foreach (var name in Directory.GetDirectories(SysfsPath).Select(Path.GetFileName).Where(static x => x?.StartsWith("video", StringComparison.Ordinal) ?? false).OrderBy(static x => Int32.TryParse(x.AsSpan(5), NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? number : Int32.MaxValue))
         {
-            VideoInfo info;
-            try
+            var path = $"/dev/{name}";
+            var fd = open(path, O_RDWR | O_CLOEXEC);
+            if (fd >= 0)
             {
-                info = GetVideoInfo($"/dev/{name}");
-            }
-            catch (FileNotFoundException)
-            {
+                yield return ReadVideoInfo(path, fd);
                 continue;
             }
 
-            yield return info;
+            var error = Marshal.GetLastPInvokeError();
+            if (!IsNotFound(error))
+            {
+                yield return new VideoInfo(path, ReadName(Path.Combine(SysfsPath, name!, "name")), string.Empty, string.Empty, false, error, 0, [], []);
+            }
+        }
+    }
+
+    private static string ReadName(string path)
+    {
+        try
+        {
+            return File.ReadAllText(path).Trim();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return "Unknown";
         }
     }
 

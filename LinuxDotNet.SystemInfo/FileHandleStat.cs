@@ -14,7 +14,7 @@ public sealed class FileHandleStat : IDisposable
 
     public ulong Allocated { get; private set; }
 
-    public ulong Used { get; private set; }
+    public ulong Free { get; private set; }
 
     public ulong Max { get; private set; }
 
@@ -60,7 +60,7 @@ public sealed class FileHandleStat : IDisposable
 
         var line = TrimEnd(file.Content);
         Allocated = ParseUInt64(NextToken(ref line));
-        Used = ParseUInt64(NextToken(ref line));
+        Free = ParseUInt64(NextToken(ref line));
         Max = ParseUInt64(NextToken(ref line));
 
         UpdateAt = DateTime.Now;

@@ -9,7 +9,7 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.GameInput</PackageId>
     <Title>LinuxDotNet.GameInput</Title>
-    <Description>LinuxDotNet.GameInput.</Description>
+    <Description>Joystick input library for Linux.</Description>
     <PackageTags>linux gamepad</PackageTags>
   </PropertyGroup>
 

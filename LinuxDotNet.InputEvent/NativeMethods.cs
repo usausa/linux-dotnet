@@ -37,6 +37,7 @@ internal static partial class NativeMethods
     // Ioctl
     public const uint EVIOCGNAME = 0x80ff4506;
     public const uint EVIOCGRAB = 0x40044590;
+    public const uint EVIOCREVOKE = 0x40044591;
 
     // Error
     public const int EINTR = 4;
@@ -68,11 +69,11 @@ internal static partial class NativeMethods
     //------------------------------------------------------------------------
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int ioctl(int fd, ulong request, void* argp);
+    public static partial int ioctl(int fd, nuint request, void* argp);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int ioctl(int fd, ulong request, int arg);
+    public static partial int ioctl(int fd, nuint request, int arg);
 
     [LibraryImport("libc", SetLastError = true)]
-    public static partial int poll(ref pollFd fds, uint nfds, int timeout);
+    public static partial int poll(ref pollFd fds, nuint nfds, int timeout);
 }
