@@ -102,6 +102,44 @@ public sealed class GameController : IDisposable
 
     public short GetAxisValue(byte address) => Volatile.Read(ref axis[address]);
 
+#pragma warning disable CA1031
+    private void RaiseButtonChanged(byte address, bool value)
+    {
+        try
+        {
+            ButtonChanged?.Invoke(address, value);
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
+    private void RaiseAxisChanged(byte address, short value)
+    {
+        try
+        {
+            AxisChanged?.Invoke(address, value);
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+
+    private void RaiseConnectionChanged(bool value)
+    {
+        try
+        {
+            ConnectionChanged?.Invoke(value);
+        }
+        catch
+        {
+            // Ignore
+        }
+    }
+#pragma warning restore CA1031
+
     private void UpdateConnectionState(bool value)
     {
         if (connected == value)
@@ -132,7 +170,7 @@ public sealed class GameController : IDisposable
                 if (buttons[i])
                 {
                     Volatile.Write(ref buttons[i], false);
-                    ButtonChanged?.Invoke((byte)i, false);
+                    RaiseButtonChanged((byte)i, false);
                 }
             }
             for (var i = 0; i < axis.Length; i++)
@@ -140,12 +178,12 @@ public sealed class GameController : IDisposable
                 if (axis[i] != axisRest[i])
                 {
                     Volatile.Write(ref axis[i], axisRest[i]);
-                    AxisChanged?.Invoke((byte)i, axisRest[i]);
+                    RaiseAxisChanged((byte)i, axisRest[i]);
                 }
             }
         }
 
-        ConnectionChanged?.Invoke(value);
+        RaiseConnectionChanged(value);
     }
 
     private void ProcessThread()
@@ -284,7 +322,7 @@ public sealed class GameController : IDisposable
                             buttonInitialized[address] = true;
                             Volatile.Write(ref buttons[address], newValue);
 
-                            ButtonChanged?.Invoke(address, newValue);
+                            RaiseButtonChanged(address, newValue);
                         }
                     }
                     if (IsAxis(message))
@@ -295,7 +333,7 @@ public sealed class GameController : IDisposable
                             axisInitialized[address] = true;
                             Volatile.Write(ref axis[address], newValue);
 
-                            AxisChanged?.Invoke(address, newValue);
+                            RaiseAxisChanged(address, newValue);
                         }
                     }
                 }
