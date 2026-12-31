@@ -9,7 +9,7 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.SystemInfo</PackageId>
     <Title>LinuxDotNet.SystemInfo</Title>
-    <Description>System information library for Linux.</Description>
+    <Description>LinuxDotNet.SystemInfo.</Description>
     <PackageTags>linux system</PackageTags>
   </PropertyGroup>
 

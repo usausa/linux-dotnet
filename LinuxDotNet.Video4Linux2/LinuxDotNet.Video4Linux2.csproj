@@ -9,7 +9,7 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.Video4Linux2</PackageId>
     <Title>LinuxDotNet.Video4Linux2</Title>
-    <Description>Video4Linux2 capture library for Linux.</Description>
+    <Description>LinuxDotNet.Video4Linux2.</Description>
     <PackageTags>linux video camera</PackageTags>
   </PropertyGroup>
 

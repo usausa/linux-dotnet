@@ -9,7 +9,7 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.Cups</PackageId>
     <Title>LinuxDotNet.Cups</Title>
-    <Description>CUPS printing library for Linux.</Description>
+    <Description>LinuxDotNet.Cups.</Description>
     <PackageTags>linux printer</PackageTags>
   </PropertyGroup>
 

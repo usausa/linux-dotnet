@@ -9,7 +9,7 @@
   <PropertyGroup>
     <PackageId>LinuxDotNet.Disk</PackageId>
     <Title>LinuxDotNet.Disk</Title>
-    <Description>Disk information and SMART library for Linux.</Description>
+    <Description>LinuxDotNet.Disk.</Description>
     <PackageTags>linux system smart</PackageTags>
   </PropertyGroup>
 
