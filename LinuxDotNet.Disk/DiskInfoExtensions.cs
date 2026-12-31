@@ -21,10 +21,10 @@ public static class DiskInfoExtensions
         {
             var deviceName = $"/dev/{name}";
             var sectors = Helper.ReadFileAsUInt64(Path.Combine(blockPath, name!, "size")) ?? 0;
-            var number = Helper.ReadFile(Path.Combine(blockPath, name!, "dev"));
-            if ((number is null) || !mountPoints.TryGetValue(number, out var mountInfo))
+            if (!mountPoints.TryGetValue(deviceName, out var mountInfo) &&
+                (Helper.ReadFile(Path.Combine(blockPath, name!, "dev")) is { } number))
             {
-                mountPoints.TryGetValue(deviceName, out mountInfo);
+                mountPoints.TryGetValue(number, out mountInfo);
             }
 
             yield return new PartitionInfo
@@ -79,9 +79,13 @@ public static class DiskInfoExtensions
                 continue;
             }
 
-            var mountInfo = (Helper.DecodeOctalEscape(mount[mountRange[4]]), Helper.DecodeOctalEscape(source[sourceRange[0]]));
-            result.TryAdd(mount[mountRange[2]].ToString(), mountInfo);
-            result.TryAdd(Helper.DecodeOctalEscape(source[sourceRange[1]]), mountInfo);
+            var device = source[sourceRange[1]];
+            if (device.StartsWith("/dev/"))
+            {
+                var mountInfo = (Helper.DecodeOctalEscape(mount[mountRange[4]]), Helper.DecodeOctalEscape(source[sourceRange[0]]));
+                result.TryAdd(mount[mountRange[2]].ToString(), mountInfo);
+                result.TryAdd(Helper.DecodeOctalEscape(device), mountInfo);
+            }
         }
 
         return result;

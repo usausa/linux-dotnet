@@ -1,13 +1,12 @@
 namespace LinuxDotNet.SystemInfo;
 
-using System.Globalization;
 using System.Text;
 
 using static LinuxDotNet.SystemInfo.KernelFileParser;
 
 public sealed class PartitionInfo
 {
-    internal string DeviceNumber { get; init; } = string.Empty;
+    internal int Major { get; init; }
 
     public string Name { get; init; } = default!;
 
@@ -48,7 +47,7 @@ public sealed class PartitionInfo
 
             partitions.Add(new PartitionInfo
             {
-                DeviceNumber = String.Create(CultureInfo.InvariantCulture, $"{major}:{minor}"),
+                Major = major,
                 Name = Encoding.UTF8.GetString(name),
                 DeviceClass = deviceClass,
                 No = minor,
@@ -63,5 +62,5 @@ public sealed class PartitionInfo
     // Mount
     //--------------------------------------------------------------------------------
 
-    public IReadOnlyList<MountInfo> GetMounts() => MountInfo.GetMountsForDevice(Name, DeviceNumber);
+    public IReadOnlyList<MountInfo> GetMounts() => MountInfo.GetMountsForDevice(Name, Major, No);
 }

@@ -37,7 +37,6 @@ internal static partial class NativeMethods
     // Ioctl
     public const uint EVIOCGNAME = 0x80ff4506;
     public const uint EVIOCGRAB = 0x40044590;
-    public const uint EVIOCREVOKE = 0x40044591;
 
     // Error
     public const int EINTR = 4;
